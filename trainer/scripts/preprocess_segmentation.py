@@ -42,7 +42,7 @@ def write_split(img_paths, mask_paths, img_size: int, out_x_path: Path, out_m_pa
     M = open_memmap(out_m_path, mode="w+", dtype="float32", shape=(len(img_paths), img_size, img_size, 1))
 
     kept = 0
-    for i, (img_path, mask_path) in enumerate(tqdm(list(zip(img_paths, mask_paths)), desc=desc)):
+    for i, (img_path, mask_path) in enumerate(tqdm(list(zip(img_paths, mask_paths, strict=True)), desc=desc)):
         try:
             img, mask = load_pair(img_path, mask_path, img_size)
             X[i] = img

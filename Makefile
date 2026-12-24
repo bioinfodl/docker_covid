@@ -15,7 +15,7 @@
 #   make clean      → nettoie __pycache__, .coverage, tmp/
 #   make dvc-repro  → lance `dvc repro` dans le container trainer (GPU, sans dvc local)
 
-.PHONY: all setup setup-check setup-be setup-ds setup-dvc setup-fe setup-dashboard setup-demonstration setup-segmentation start start-local start-docker start-all \
+.PHONY: all setup-trainer test-trainer setup setup-check setup-be setup-ds setup-dvc setup-fe setup-dashboard setup-demonstration setup-segmentation start start-local start-docker start-all \
         stop restart logs logs-all test test-be test-ds test-dvc test-segmentation verify lint fix clean build shell help dashboard demonstration \
         presentation presentation-all \
         data-build data-start data-stop data-logs data-test data-shell \
@@ -247,7 +247,7 @@ setup-demonstration: ## Crée/met à jour le venv demonstration (demonstration/.
 	@echo "$(GREEN)✅ demonstration/.venv prêt$(NC)"
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
-test: test-be test-ds test-dvc test-segmentation ## Lance les tests de tous les microservices (venvs isolés)
+test: test-be test-ds test-dvc test-segmentation test-trainer ## Lance les tests de tous les microservices (venvs isolés)
 
 test-be: setup-be ## Tests backend dans son venv isolé
 	@echo "$(YELLOW)── Tests backend ──────────────────────────────────────$(NC)"
@@ -284,6 +284,17 @@ test-segmentation: setup-segmentation ## Tests segmentation-service dans son ven
 		--cov-report=xml:coverage.xml \
 		--cov-fail-under=80
 	@echo "$(GREEN)✅ Tests segmentation-service OK$(NC)"
+
+setup-trainer: ## Crée/met à jour le venv de test trainer (trainer/.venv, CPU)
+	@if [ ! -f trainer/.venv/bin/python ]; then \
+		echo "$(YELLOW)Création venv trainer...$(NC)"; \
+		$(PYTHON) -m venv trainer/.venv; \
+	fi
+	@trainer/.venv/bin/pip install -q --require-hashes -r trainer/requirements-ci.txt
+	@echo "$(GREEN)✅ trainer/.venv prêt$(NC)"
+
+test-trainer: setup-trainer ## Tests du pipeline d'entraînement dans son venv isolé (CPU)
+	@trainer/.venv/bin/python -m pytest trainer/tests/ -c trainer/pytest.ini -v
 
 test-docker: ## Lance les tests dans le container Docker
 	docker compose exec backend pytest tests/ -v --cov=app

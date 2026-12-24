@@ -1,0 +1,12 @@
+# Isolated Python 3.11 GPU environment for Kaggle (the Kaggle image is on Python 3.13).
+# The CUDA wheels pinned in requirements.txt come in through the constraint below.
+-c requirements.txt
+tensorflow[and-cuda]==2.21.0
+mlflow
+dvc
+numpy
+scikit-learn
+opencv-python-headless
+python-dotenv
+pyyaml
+tqdm

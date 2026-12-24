@@ -7,7 +7,6 @@ import cv2
 import numpy as np
 import pytest
 import tensorflow as tf
-
 from ds_covid.segmentation import (
     clean_mask,
     collect_pairs,

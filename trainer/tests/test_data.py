@@ -3,7 +3,6 @@
 TODO.md #11 : zéro couverture avant ce chantier.
 """
 import numpy as np
-
 from ds_covid.data import MemmapSequence
 
 

@@ -1,0 +1,17 @@
+# CPU-only environment for the trainer/ tests (CI and `make test-trainer`).
+# Versions are constrained by requirements.txt so the tests run what the trainer runs.
+-c requirements.txt
+tensorflow-cpu==2.21.0
+mlflow
+dvc
+evidently
+numpy
+scikit-learn
+opencv-python-headless
+python-dotenv
+pyyaml
+requests
+tqdm
+httpx
+pytest==8.4.2
+pytest-cov==6.3.0

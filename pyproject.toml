@@ -51,8 +51,12 @@ ignore = [
 # Pages Streamlit : trailing whitespace dans CSS strings, loop vars de déstructuration
 "frontend/page/*.py" = ["W291", "W293", "B007"]
 "frontend/streamlit_app.py" = ["W291", "W293"]
+# Pipeline ML : erreurs réelles bloquantes, modernisation de style (typing, imports)
+# non exigée sur l'existant
+"trainer/src/**" = ["I", "UP"]
+# sys.path.insert() avant les imports ds_covid (scripts lancés sans package installé)
+"trainer/scripts/*.py" = ["E402", "I001"]
 # Pipeline ML exploratoire — pas soumis au lint CI
-"trainer/src/**" = ["ALL"]
 "baseline/**" = ["ALL"]
 
 [tool.ruff.lint.isort]

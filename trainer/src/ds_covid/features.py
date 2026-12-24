@@ -5,7 +5,7 @@ Feature extraction and data loading utilities for COVID-19 analysis
 import os
 import random
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
