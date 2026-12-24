@@ -122,7 +122,7 @@ def main() -> None:
         )
         tracking.log_config_artifact(PARAMS_FILE)
 
-        model, encoder = build_unet(input_shape=(img_h, img_w, 1))
+        model, encoder = build_unet((img_h, img_w, 1), encoder_weights=sp["encoder_weights"])
 
         # Une seule instance de ModelCheckpoint, réutilisée entre les 2 phases : Keras
         # conserve son état `.best` d'une instance à l'autre, donc la phase 2 sait ne pas

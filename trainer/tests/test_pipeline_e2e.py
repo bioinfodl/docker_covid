@@ -1,0 +1,153 @@
+"""Full pipeline on CPU: `dvc repro` over fake images, interrupted then resumed.
+
+The classification and U-Net branches only share the augment stage: each runs in its own
+workspace, both at the same time. Together they cover every stage of dvc.yaml.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+IMAGES_PER_CLASS = 20
+MAX_RUNS = 5
+CLASSIFICATION, SEGMENTATION = "evaluate", "evaluate_segmentation"
+
+
+def _write_fake_dataset(root: Path, classes: list[str]) -> None:
+    """Noise images whose brightness depends on the class, with two square lungs."""
+    rng = np.random.default_rng(0)
+    mask = np.zeros((64, 64), "uint8")
+    mask[12:52, 8:28] = mask[12:52, 36:56] = 255
+    for label, name in enumerate(classes):
+        for sub in ("images", "masks"):
+            (root / name / sub).mkdir(parents=True)
+        for i in range(IMAGES_PER_CLASS):
+            image = rng.integers(10 + 50 * label, 60 + 50 * label, (74, 74), "uint8")
+            cv2.imwrite(str(root / name / "images" / f"{name}-{i}.png"), image)
+            cv2.imwrite(str(root / name / "masks" / f"{name}-{i}.png"), mask)
+
+
+def _small_params() -> dict:
+    """Keep the real pipeline options, only smaller."""
+    params = yaml.safe_load((REPO_ROOT / "params.yaml").read_text(encoding="utf-8"))
+    params["augment"]["variants_per_image"] = 1
+    params["preprocess"] |= {"img_size": [64, 64]}
+    params["train"] |= {"epochs": 2, "batch_size": 16}
+    params["segmentation"] |= {
+        "encoder_weights": None, "freeze_epochs": 2, "fine_tune_epochs": 2, "min_val_dice": 0.0,
+    }
+    return params
+
+
+def _repro(workspace: Path, target: str, **extra_env: str) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DAGSHUB_", "DS_COVID_", "PYTHONPATH"))}
+    env |= {
+        "PATH": f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}",
+        "MLFLOW_TRACKING_URI": f"sqlite:///{workspace}/mlflow.db",
+        "CUDA_VISIBLE_DEVICES": "-1", "DVC_NO_ANALYTICS": "1", **extra_env,
+    }
+    return subprocess.run(
+        [sys.executable, "-m", "dvc", "repro", target],
+        cwd=workspace, env=env, capture_output=True, text=True, timeout=300, check=False,
+    )
+
+
+def _make_workspace(workspace: Path, dataset: Path) -> None:
+    """Copy the pipeline with small params; data/raw is a link, like /kaggle/input."""
+    shutil.copytree(REPO_ROOT / "trainer/scripts", workspace / "trainer/scripts")
+    shutil.copytree(REPO_ROOT / "trainer/src", workspace / "trainer/src")
+    shutil.copy(REPO_ROOT / "dvc.yaml", workspace)
+    (workspace / "params.yaml").write_text(yaml.safe_dump(_small_params()), encoding="utf-8")
+    (workspace / "data").mkdir()
+    (workspace / "data/raw").symlink_to(dataset)
+    subprocess.run(
+        [sys.executable, "-m", "dvc", "init", "--no-scm", "-q"], cwd=workspace, check=True
+    )
+
+
+def _run_until_done(workspace: Path, target: str) -> list[subprocess.CompletedProcess]:
+    """Use an expired deadline: training stops after every epoch that is not the last."""
+    runs = []
+    while len(runs) < MAX_RUNS and (not runs or runs[-1].returncode != 0):
+        runs.append(_repro(workspace, target, DS_COVID_DEADLINE="1"))
+    return runs
+
+
+@pytest.fixture(scope="module")
+def pipeline(tmp_path_factory):
+    """Run both branches concurrently. Returns {target: (workspace, runs)}."""
+    dataset = tmp_path_factory.mktemp("input")
+    classes = list(_small_params()["preprocess"]["classes"])
+    _write_fake_dataset(dataset / "COVID-19_Radiography_Dataset", classes)
+    workspaces = {t: tmp_path_factory.mktemp(t) for t in (CLASSIFICATION, SEGMENTATION)}
+    for workspace in workspaces.values():
+        _make_workspace(workspace, dataset)
+    with ThreadPoolExecutor() as pool:
+        runs = pool.map(_run_until_done, workspaces.values(), workspaces)
+        return {t: (w, r) for (t, w), r in zip(workspaces.items(), runs, strict=True)}
+
+
+def _read_json(workspace: Path, name: str) -> dict:
+    return json.loads((workspace / "outputs" / name).read_text(encoding="utf-8"))
+
+
+def test_the_two_targets_cover_the_whole_pipeline(pipeline):
+    declared = set(yaml.safe_load((REPO_ROOT / "dvc.yaml").read_text(encoding="utf-8"))["stages"])
+    locks = [yaml.safe_load((w / "dvc.lock").read_text(encoding="utf-8")) for w, _ in pipeline.values()]
+    assert set().union(*(lock["stages"] for lock in locks)) == declared
+
+
+# one interruption per phase with an epoch left: classifier | U-Net freeze, U-Net fine-tuning
+@pytest.mark.parametrize(("target", "interruptions"), [(CLASSIFICATION, 1), (SEGMENTATION, 2)])
+def test_completes_after_the_expected_interruptions(pipeline, target, interruptions):
+    _, runs = pipeline[target]
+    logs = [r.stdout + r.stderr for r in runs]
+    assert runs[-1].returncode == 0, logs[-1][-3000:]
+    assert len(runs) == interruptions + 1, "\n".join(log[-1500:] for log in logs)
+    assert all("arrêt après l'epoch 1" in log for log in logs[:-1])
+    assert all("[INFO] Reprise" in log for log in logs[1:])
+
+
+@pytest.mark.parametrize("target", [CLASSIFICATION, SEGMENTATION])
+def test_nothing_is_left_to_run(pipeline, target):
+    workspace, _ = pipeline[target]
+    result = _repro(workspace, target)
+    assert result.returncode == 0
+    assert "Data and pipelines are up to date" in result.stdout + result.stderr
+    assert not any((workspace / "data/checkpoints").iterdir())
+
+
+@pytest.mark.parametrize(
+    ("target", "folder"), [(CLASSIFICATION, "processed"), (SEGMENTATION, "processed/segmentation")]
+)
+def test_datasets_are_complete_and_uint8(pipeline, target, folder):
+    data = pipeline[target][0] / "data" / folder
+    x_train = np.load(data / "X_train.npy", mmap_mode="r")
+    assert x_train.dtype == np.uint8
+    assert x_train.shape == (4 * 16 * 2, 64, 64, 1)  # 80% train, original + 1 variant
+    assert len(np.load(data / "X_test.npy", mmap_mode="r")) == 4 * 4
+    assert len(np.load(data / "ids_train.npy")) == len(x_train)
+
+
+def test_classification_reports(pipeline):
+    workspace, _ = pipeline[CLASSIFICATION]
+    assert (workspace / "data/models/classification.keras").exists()
+    assert _read_json(workspace, "metrics.json")["epochs"] == 2
+    assert np.sum(_read_json(workspace, "evaluation_report.json")["confusion_matrix"]) == 16
+
+
+def test_segmentation_reports(pipeline):
+    workspace, _ = pipeline[SEGMENTATION]
+    assert (workspace / "data/models/segmentation.keras").exists()
+    metrics = _read_json(workspace, "segmentation_metrics.json")
+    assert (metrics["freeze_epochs_run"], metrics["fine_tune_epochs_run"]) == (2, 2)
+    assert _read_json(workspace, "segmentation_evaluation_report.json")["n_test"] == 16

@@ -38,6 +38,7 @@ segmentation:
   # mask des images de predict/ (qui n'en ont pas), pour appliquer à l'inférence le même
   # masking/crop que celui du pipeline de classification (cf. preprocess.masking/cropping).
   val_split: 0.15                # idem train.val_split : par image d'origine
+  encoder_weights: imagenet       # null = encoder aléatoire, sans téléchargement (tests uniquement)
   freeze_epochs: 8                # phase 1 : encoder gelé, seul le decoder apprend
   freeze_lr: 0.001
   fine_tune_epochs: 25             # phase 2 : encoder dégelé, fine-tuning complet

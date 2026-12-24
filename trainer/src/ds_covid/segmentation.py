@@ -8,7 +8,7 @@ appliqué au training set du modèle de classification.
 """
 
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 import cv2
 import numpy as np
@@ -16,7 +16,10 @@ import tensorflow as tf
 from tensorflow.keras import Model, layers
 
 
-def build_unet(input_shape: Tuple[int, int, int] = (256, 256, 1)) -> Tuple[tf.keras.Model, tf.keras.Model]:
+def build_unet(
+    input_shape: Tuple[int, int, int] = (256, 256, 1),
+    encoder_weights: Optional[str] = "imagenet",
+) -> Tuple[tf.keras.Model, tf.keras.Model]:
     """U-Net avec encoder MobileNetV2 pré-entraîné (ImageNet) et decoder + skip connections codés à la main.
 
     Renvoie (model, encoder) : `encoder` est nécessaire pour geler/dégeler ses layers
@@ -24,13 +27,15 @@ def build_unet(input_shape: Tuple[int, int, int] = (256, 256, 1)) -> Tuple[tf.ke
     `encoder` sont les mêmes instances que celles utilisées dans le graphe de `model`
     (extraites par tenseurs de sortie, pas appelées comme sous-modèle) : changer leur
     `.trainable` affecte donc directement l'entraînement de `model`.
+
+    `encoder_weights=None` : encoder aléatoire, sans téléchargement (tests hors ligne).
     """
     inputs = tf.keras.Input(shape=input_shape)
 
     # MobileNetV2 attend 3 canaux -> on duplique le canal grayscale
     x = layers.Concatenate()([inputs, inputs, inputs])
 
-    encoder = tf.keras.applications.MobileNetV2(input_tensor=x, include_top=False, weights="imagenet")
+    encoder = tf.keras.applications.MobileNetV2(input_tensor=x, include_top=False, weights=encoder_weights)
 
     skip_names = ["block_1_expand_relu", "block_3_expand_relu", "block_6_expand_relu", "block_13_expand_relu"]
     skips = [encoder.get_layer(n).output for n in skip_names]
