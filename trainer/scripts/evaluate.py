@@ -16,10 +16,14 @@ sys.path.insert(0, str(REPO_ROOT / "trainer" / "src"))
 
 from ds_covid.data import MemmapSequence  # noqa: E402
 from ds_covid.normalization import to_classifier_input  # noqa: E402
+from ds_covid.paths import (  # noqa: E402
+    MODELS_DIR,
+    OUTPUTS_DIR,
+    PROCESSED_DIR,
+)
 
-MODELS_DIR     = REPO_ROOT / "data" / "models"
-PROCESSED      = REPO_ROOT / "data" / "processed"
-EVAL_FILE      = REPO_ROOT / "outputs" / "evaluation_report.json"
+PROCESSED = PROCESSED_DIR
+EVAL_FILE = OUTPUTS_DIR / "evaluation_report.json"
 
 CLASS_NAMES = ["COVID", "Normal", "Viral Pneumonia", "Lung_Opacity"]
 

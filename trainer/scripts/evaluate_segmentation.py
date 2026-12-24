@@ -19,12 +19,16 @@ sys.path.insert(0, str(REPO_ROOT / "trainer" / "src"))
 
 from ds_covid.data import MemmapSequence  # noqa: E402
 from ds_covid.normalization import to_mask_target, to_unet_input  # noqa: E402
+from ds_covid.paths import (  # noqa: E402
+    MODELS_DIR,
+    OUTPUTS_DIR,
+    PARAMS_FILE,
+    SEGMENTATION_DIR,
+)
 from ds_covid.segmentation import clean_mask, dice_coef, iou_metric  # noqa: E402
 
-PARAMS_FILE = REPO_ROOT / "params.yaml"
-MODELS_DIR  = REPO_ROOT / "data" / "models"
-PROCESSED   = REPO_ROOT / "data" / "processed" / "segmentation"
-EVAL_FILE   = REPO_ROOT / "outputs" / "segmentation_evaluation_report.json"
+PROCESSED = SEGMENTATION_DIR
+EVAL_FILE = OUTPUTS_DIR / "segmentation_evaluation_report.json"
 
 
 def load_params() -> dict:

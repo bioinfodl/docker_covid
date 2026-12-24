@@ -24,11 +24,15 @@ REPO_ROOT = TRAINER_ROOT.parent
 sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
 from ds_covid.augmentation import augment_pair  # noqa: E402
+from ds_covid.paths import (  # noqa: E402
+    AUGMENTED_DIR,
+    OUTPUTS_DIR,
+    PARAMS_FILE,
+    RAW_DIR,
+)
 
-PARAMS_FILE = REPO_ROOT / "params.yaml"
-RAW_DIR = REPO_ROOT / "data" / "raw" / "COVID-19_Radiography_Dataset"
-OUT_DIR = REPO_ROOT / "data" / "augmented"
-STATS_FILE = REPO_ROOT / "outputs" / "augment_stats.json"
+OUT_DIR = AUGMENTED_DIR
+STATS_FILE = OUTPUTS_DIR / "augment_stats.json"
 
 
 def load_params() -> dict:

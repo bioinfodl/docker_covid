@@ -21,14 +21,18 @@ TRAINER_ROOT = Path(__file__).parent.parent
 REPO_ROOT = TRAINER_ROOT.parent
 sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
+from ds_covid.paths import (  # noqa: E402
+    AUGMENTED_DIR,
+    OUTPUTS_DIR,
+    PARAMS_FILE,
+    SEGMENTATION_DIR,
+)
 from ds_covid.sample_writer import write_samples  # noqa: E402
 from ds_covid.segmentation import collect_pairs, load_pair  # noqa: E402
 from ds_covid.splitting import sample_id  # noqa: E402
 
-PARAMS_FILE = REPO_ROOT / "params.yaml"
-AUGMENTED_DIR = REPO_ROOT / "data" / "augmented"
-OUT_DIR = REPO_ROOT / "data" / "processed" / "segmentation"
-STATS_FILE = REPO_ROOT / "outputs" / "preprocess_segmentation_stats.json"
+OUT_DIR = SEGMENTATION_DIR
+STATS_FILE = OUTPUTS_DIR / "preprocess_segmentation_stats.json"
 
 
 def load_params() -> dict:

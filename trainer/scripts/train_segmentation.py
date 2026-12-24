@@ -35,6 +35,12 @@ from ds_covid.mlflow_utils import (  # noqa: E402
     flatten_params,
 )
 from ds_covid.normalization import to_mask_target, to_unet_input  # noqa: E402
+from ds_covid.paths import (  # noqa: E402
+    MODELS_DIR,
+    OUTPUTS_DIR,
+    PARAMS_FILE,
+    SEGMENTATION_DIR,
+)
 from ds_covid.segmentation import (  # noqa: E402
     build_unet,
     combined_loss,
@@ -43,10 +49,8 @@ from ds_covid.segmentation import (  # noqa: E402
 )
 from ds_covid.splitting import split_by_source  # noqa: E402
 
-PARAMS_FILE  = REPO_ROOT / "params.yaml"
-PROCESSED    = REPO_ROOT / "data" / "processed" / "segmentation"
-MODELS_DIR   = REPO_ROOT / "data" / "models"
-METRICS_FILE = REPO_ROOT / "outputs" / "segmentation_metrics.json"
+PROCESSED = SEGMENTATION_DIR
+METRICS_FILE = OUTPUTS_DIR / "segmentation_metrics.json"
 
 
 def load_params() -> dict:

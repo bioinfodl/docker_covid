@@ -37,12 +37,16 @@ from ds_covid.mlflow_utils import (  # noqa: E402
 )
 from ds_covid.models import build_cnn  # noqa: E402
 from ds_covid.normalization import to_classifier_input  # noqa: E402
+from ds_covid.paths import (  # noqa: E402
+    MODELS_DIR,
+    OUTPUTS_DIR,
+    PARAMS_FILE,
+    PROCESSED_DIR,
+)
 from ds_covid.splitting import split_by_source  # noqa: E402
 
-PARAMS_FILE  = REPO_ROOT / "params.yaml"
-PROCESSED    = REPO_ROOT / "data" / "processed"
-MODELS_DIR   = REPO_ROOT / "data" / "models"
-METRICS_FILE = REPO_ROOT / "outputs" / "metrics.json"
+PROCESSED = PROCESSED_DIR
+METRICS_FILE = OUTPUTS_DIR / "metrics.json"
 
 
 def load_params() -> dict:

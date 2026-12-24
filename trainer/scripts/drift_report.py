@@ -24,10 +24,14 @@ REPO_ROOT  = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "trainer" / "src"))
 
 from ds_covid.normalization import to_classifier_input  # noqa: E402
+from ds_covid.paths import (  # noqa: E402
+    MODELS_DIR,
+    OUTPUTS_DIR,
+    PROCESSED_DIR,
+)
 
-MODELS_DIR = REPO_ROOT / "data" / "models"
-PROCESSED  = REPO_ROOT / "data" / "processed"
-DRIFT_DIR  = REPO_ROOT / "outputs" / "drift"
+PROCESSED = PROCESSED_DIR
+DRIFT_DIR = OUTPUTS_DIR / "drift"
 
 # Ordre et orthographe doivent correspondre à backend/app/config.py::class_names
 # (ordre de sortie du modèle) — pas à trainer/scripts/evaluate.py::CLASS_NAMES,
