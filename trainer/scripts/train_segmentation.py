@@ -1,10 +1,3 @@
-from ds_covid.mlflow_utils import (  # noqa: E402
-    DualMlflowRun,
-    MlflowEpochLogger,
-    build_final_metrics,
-    collect_run_tags,
-    flatten_params,
-)
 """Stage DVC — Entraînement du U-Net de segmentation pulmonaire + tracking MLflow.
 
 Lit  : data/processed/segmentation/{X,M}_train.npy (re-split en train/val en interne)
@@ -38,7 +31,9 @@ from ds_covid.data import MemmapSequence  # noqa: E402
 from ds_covid.mlflow_utils import (  # noqa: E402
     DualMlflowRun,
     MlflowEpochLogger,
+    build_final_metrics,
     collect_run_tags,
+    flatten_params,
 )
 from ds_covid.segmentation import (  # noqa: E402
     build_unet,

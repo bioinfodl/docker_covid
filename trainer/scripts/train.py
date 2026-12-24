@@ -1,10 +1,3 @@
-from ds_covid.mlflow_utils import (  # noqa: E402
-    DualMlflowRun,
-    MlflowEpochLogger,
-    build_final_metrics,
-    collect_run_tags,
-    flatten_params,
-)
 """Stage DVC 3/4 — Entraînement CNN + tracking MLflow.
 
 Lit  : data/processed/{X,y}_train.npy (re-split en train/val en interne)
@@ -39,7 +32,9 @@ from ds_covid.data import MemmapSequence  # noqa: E402
 from ds_covid.mlflow_utils import (  # noqa: E402
     DualMlflowRun,
     MlflowEpochLogger,
+    build_final_metrics,
     collect_run_tags,
+    flatten_params,
 )
 from ds_covid.models import build_cnn  # noqa: E402
 
@@ -47,17 +42,6 @@ PARAMS_FILE  = REPO_ROOT / "params.yaml"
 PROCESSED    = REPO_ROOT / "data" / "processed"
 MODELS_DIR   = REPO_ROOT / "data" / "models"
 METRICS_FILE = REPO_ROOT / "outputs" / "metrics.json"
-
-
-def flatten_dict(d: dict, parent_key: str = "", sep: str = ".") -> dict:
-    items = {}
-    for key, value in d.items():
-        new_key = f"{parent_key}{sep}{key}" if parent_key else key
-        if isinstance(value, dict):
-            items.update(flatten_dict(value, new_key, sep=sep))
-        else:
-            items[new_key] = value
-    return items
 
 
 def load_params() -> dict:
