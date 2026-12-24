@@ -27,6 +27,11 @@ sys.path.insert(0, str(TRAINER_ROOT / "src"))
 # en conteneur, où docker-compose fixe MLFLOW_TRACKING_URI directement).
 load_dotenv(REPO_ROOT / ".env")
 
+from ds_covid.checkpointing import (  # noqa: E402
+    CheckpointStore,
+    compute_fingerprint,
+    fit_resumable,
+)
 from ds_covid.data import MemmapSequence  # noqa: E402
 from ds_covid.mlflow_utils import (  # noqa: E402
     DualMlflowRun,
@@ -38,6 +43,7 @@ from ds_covid.mlflow_utils import (  # noqa: E402
 from ds_covid.models import build_cnn  # noqa: E402
 from ds_covid.normalization import to_classifier_input  # noqa: E402
 from ds_covid.paths import (  # noqa: E402
+    CHECKPOINTS_DIR,
     MODELS_DIR,
     OUTPUTS_DIR,
     PARAMS_FILE,
@@ -47,6 +53,14 @@ from ds_covid.splitting import split_by_source  # noqa: E402
 
 PROCESSED = PROCESSED_DIR
 METRICS_FILE = OUTPUTS_DIR / "metrics.json"
+
+# Tout ce qui, modifié, rend un checkpoint inutilisable
+SOURCE_DIR = TRAINER_ROOT / "src" / "ds_covid"
+CHECKPOINT_INPUTS = [
+    PROCESSED / "X_train.npy", PROCESSED / "y_train.npy", PROCESSED / "ids_train.npy",
+    Path(__file__), SOURCE_DIR / "models.py", SOURCE_DIR / "data.py",
+    SOURCE_DIR / "normalization.py", SOURCE_DIR / "splitting.py",
+]
 
 
 def load_params() -> dict:
@@ -92,6 +106,11 @@ def main() -> None:
         x_transform=to_classifier_input,
     )
 
+    store = CheckpointStore(
+        CHECKPOINTS_DIR / "classification",
+        compute_fingerprint({"train": tp, "seed": prep["random_seed"]}, CHECKPOINT_INPUTS),
+    )
+
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI", mlp["tracking_uri"])
     mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_registry_uri(tracking_uri)
@@ -120,12 +139,8 @@ def main() -> None:
             MlflowEpochLogger(mirror=tracking),  # métriques loguées dans les deux MLflow
         ]
 
-        history = model.fit(
-            train_seq,
-            epochs=tp["epochs"],
-            validation_data=val_seq,
-            callbacks=callbacks,
-            verbose=0,
+        epochs_run = fit_resumable(
+            model, train_seq, val_seq, tp["epochs"], callbacks, store, phase="train"
         )
 
         # EarlyStopping a restauré les poids de la meilleure epoch : on mesure ce
@@ -150,12 +165,14 @@ def main() -> None:
         metrics = {
             "val_accuracy": val_acc,
             "val_loss":     val_loss,
-            "epochs":       len(history.epoch),  # peut être < tp["epochs"] (early stopping)
+            "epochs":       epochs_run,  # peut être < tp["epochs"] (early stopping)
         }
         tracking.log_metrics(build_final_metrics(metrics))
         METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
         with open(METRICS_FILE, "w", encoding="utf-8") as f:
             json.dump(metrics, f, indent=2)
+
+        store.clear()  # stage terminé : le prochain entraînement repart de zéro
 
         print(f"[INFO] val_accuracy={val_acc:.4f}  val_loss={val_loss:.4f}", flush=True)
         print(f"[INFO] Modèle → {model_path}", flush=True)

@@ -64,11 +64,14 @@ class DualMlflowRun:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
+        status = "FAILED" if exc_type else "FINISHED"
+        if exc_type is SystemExit:  # arrêt volontaire, repris au prochain lancement
+            status = "KILLED"
         if self.remote_client and self.remote_run_id:
             self._remote_call(
                 self.remote_client.set_terminated,
                 self.remote_run_id,
-                status="FAILED" if exc_type else "FINISHED",
+                status=status,
             )
             if not self._flush_with_retries():
                 print(
@@ -76,7 +79,7 @@ class DualMlflowRun:
                     "envoyée(s). Le run MLflow local est complet.",
                     flush=True,
                 )
-        mlflow.end_run(status="FAILED" if exc_type else "FINISHED")
+        mlflow.end_run(status=status)
         return False
 
     @contextmanager

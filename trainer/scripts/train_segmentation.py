@@ -9,6 +9,7 @@ poids ImageNet (le val_dice s'effondre en 1-2 epochs si on dégèle tout dès le
 """
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -26,6 +27,11 @@ sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
 load_dotenv(REPO_ROOT / ".env")
 
+from ds_covid.checkpointing import (  # noqa: E402
+    CheckpointStore,
+    compute_fingerprint,
+    fit_resumable,
+)
 from ds_covid.data import MemmapSequence  # noqa: E402
 from ds_covid.mlflow_utils import (  # noqa: E402
     DualMlflowRun,
@@ -36,6 +42,7 @@ from ds_covid.mlflow_utils import (  # noqa: E402
 )
 from ds_covid.normalization import to_mask_target, to_unet_input  # noqa: E402
 from ds_covid.paths import (  # noqa: E402
+    CHECKPOINTS_DIR,
     MODELS_DIR,
     OUTPUTS_DIR,
     PARAMS_FILE,
@@ -51,6 +58,16 @@ from ds_covid.splitting import split_by_source  # noqa: E402
 
 PROCESSED = SEGMENTATION_DIR
 METRICS_FILE = OUTPUTS_DIR / "segmentation_metrics.json"
+
+FREEZE, FINE_TUNE = "freeze", "fine_tune"
+
+# Tout ce qui, modifié, rend un checkpoint inutilisable
+SOURCE_DIR = TRAINER_ROOT / "src" / "ds_covid"
+CHECKPOINT_INPUTS = [
+    PROCESSED / "X_train.npy", PROCESSED / "M_train.npy", PROCESSED / "ids_train.npy",
+    Path(__file__), SOURCE_DIR / "segmentation.py", SOURCE_DIR / "data.py",
+    SOURCE_DIR / "normalization.py", SOURCE_DIR / "splitting.py",
+]
 
 
 def load_params() -> dict:
@@ -90,6 +107,13 @@ def main() -> None:
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     model_path = MODELS_DIR / "segmentation.keras"
+    store = CheckpointStore(
+        CHECKPOINTS_DIR / "segmentation",
+        compute_fingerprint({"segmentation": sp, "seed": prep["random_seed"]}, CHECKPOINT_INPUTS),
+    )
+    # Hors de data/models : DVC y supprime segmentation.keras avant de relancer le stage,
+    # ce qui ferait perdre le meilleur modèle au moment d'une reprise.
+    best_path = store.directory / "best.keras"
 
     with DualMlflowRun(mlp["segmentation_experiment_name"]) as tracking:
         tracking.log_params(flatten_params(p))
@@ -102,37 +126,39 @@ def main() -> None:
 
         # Une seule instance de ModelCheckpoint, réutilisée entre les 2 phases : Keras
         # conserve son état `.best` d'une instance à l'autre, donc la phase 2 sait ne pas
-        # écraser model_path si son point de départ est moins bon que le meilleur de la
+        # écraser best_path si son point de départ est moins bon que le meilleur de la
         # phase 1 (cf. TODO.md #9 — une nouvelle instance par phase réinitialise `.best`
         # à +inf et fait perdre cette comparaison).
-        checkpoint_cb = tf.keras.callbacks.ModelCheckpoint(model_path, monitor="val_loss", save_best_only=True)
+        checkpoint_cb = tf.keras.callbacks.ModelCheckpoint(best_path, monitor="val_loss", save_best_only=True)
 
         # --- Phase 1 : encoder gelé, seul le decoder (initialisé aléatoirement) apprend ---
-        for layer in encoder.layers:
-            layer.trainable = False
+        if store.in_phase(FINE_TUNE):
+            freeze_epochs_run = store.meta["extra"]["freeze_epochs_run"]
+        else:
+            for layer in encoder.layers:
+                layer.trainable = False
 
-        model.compile(
-            optimizer=tf.keras.optimizers.Adam(sp["freeze_lr"]),
-            loss=combined_loss, metrics=[dice_coef, iou_metric],
-        )
-        print(f"--- Phase 1/2 : decoder seul (encoder gelé), jusqu'à {sp['freeze_epochs']} epochs ---", flush=True)
+            model.compile(
+                optimizer=tf.keras.optimizers.Adam(sp["freeze_lr"]),
+                loss=combined_loss, metrics=[dice_coef, iou_metric],
+            )
+            print(f"--- Phase 1/2 : decoder seul (encoder gelé), jusqu'à {sp['freeze_epochs']} epochs ---", flush=True)
 
-        history_freeze = model.fit(
-            train_seq,
-            validation_data=val_seq,
-            epochs=sp["freeze_epochs"],
-            callbacks=[
-                tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=3, restore_best_weights=True),
-                # Le decoder seul (encoder gelé) peut quand même déstabiliser à LR constant
-                # une fois qu'il a bien convergé (chute brutale observée en pratique après
-                # ~6 epochs à ce LR) ; ce ReduceLROnPlateau baisse le LR avant que ça arrive.
-                tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=1, min_lr=1e-5),
-                checkpoint_cb,
-                TqdmCallback(desc="Phase 1/2 (decoder)", verbose=2),
-                MlflowEpochLogger(mirror=tracking),  # métriques loguées dans les deux MLflow
-            ],
-            verbose=0,
-        )
+            freeze_epochs_run = fit_resumable(
+                model, train_seq, val_seq, sp["freeze_epochs"],
+                callbacks=[
+                    tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=3, restore_best_weights=True),
+                    # Le decoder seul (encoder gelé) peut quand même déstabiliser à LR constant
+                    # une fois qu'il a bien convergé (chute brutale observée en pratique après
+                    # ~6 epochs à ce LR) ; ce ReduceLROnPlateau baisse le LR avant que ça arrive.
+                    tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=1, min_lr=1e-5),
+                    checkpoint_cb,
+                    TqdmCallback(desc="Phase 1/2 (decoder)", verbose=2),
+                    MlflowEpochLogger(mirror=tracking),  # métriques loguées dans les deux MLflow
+                ],
+                store=store,
+                phase=FREEZE,
+            )
 
         # --- Phase 2 : encoder dégelé, fine-tuning complet avec un LR beaucoup plus bas ---
         for layer in encoder.layers:
@@ -153,10 +179,8 @@ def main() -> None:
         train_seq_ft = make_sequence(idx_train, sp["fine_tune_batch_size"], shuffle=True)
         val_seq_ft   = make_sequence(idx_val, sp["fine_tune_batch_size"], shuffle=False)
 
-        history_finetune = model.fit(
-            train_seq_ft,
-            validation_data=val_seq_ft,
-            epochs=sp["fine_tune_epochs"],
+        fine_tune_epochs_run = fit_resumable(
+            model, train_seq_ft, val_seq_ft, sp["fine_tune_epochs"],
             callbacks=[
                 tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=4, restore_best_weights=True),
                 tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=2, min_lr=1e-7),
@@ -164,16 +188,19 @@ def main() -> None:
                 TqdmCallback(desc="Phase 2/2 (fine-tune)", verbose=2),
                 # step_offset = épochs réellement écoulées en phase 1 (peut être < freeze_epochs
                 # si EarlyStopping a coupé court) : la timeline MLflow reste continue entre les 2 phases.
-                MlflowEpochLogger(step_offset=len(history_freeze.epoch), mirror=tracking),
+                MlflowEpochLogger(step_offset=freeze_epochs_run, mirror=tracking),
             ],
-            verbose=0,
+            store=store,
+            phase=FINE_TUNE,
+            extra={"freeze_epochs_run": freeze_epochs_run},
         )
 
-        # ModelCheckpoint a déjà sauvegardé le meilleur modèle des 2 phases sur model_path ;
+        # ModelCheckpoint a déjà sauvegardé le meilleur modèle des 2 phases sur best_path ;
         # on recharge ces poids avant de mesurer/logger, au cas où la dernière epoch de la
         # phase 2 ne serait pas la meilleure (restore_best_weights ne couvre que la phase où
         # il est actif — cf. checkpoint_cb ci-dessus pour la comparaison inter-phases).
-        model.load_weights(model_path)
+        model.load_weights(best_path)
+        shutil.copyfile(best_path, model_path)
 
         # Recalcule les métriques sur le modèle effectivement rechargé plutôt que de logger
         # celles de la dernière epoch de la phase 2 (cf. TODO.md #10 — ces deux valeurs
@@ -211,13 +238,15 @@ def main() -> None:
             "val_iou":   val_iou,
             "val_loss":  val_loss,
             "registered": promoted,
-            "freeze_epochs_run":    len(history_freeze.epoch),
-            "fine_tune_epochs_run": len(history_finetune.epoch),
+            "freeze_epochs_run":    freeze_epochs_run,
+            "fine_tune_epochs_run": fine_tune_epochs_run,
         }
         tracking.log_metrics(build_final_metrics(metrics))
         METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
         with open(METRICS_FILE, "w", encoding="utf-8") as f:
             json.dump(metrics, f, indent=2)
+
+        store.clear()  # stage terminé : le prochain entraînement repart de zéro
 
         print(f"[INFO] val_dice={val_dice:.4f}  val_iou={val_iou:.4f}  val_loss={val_loss:.4f}", flush=True)
         print(f"[INFO] Modèle → {model_path}", flush=True)
