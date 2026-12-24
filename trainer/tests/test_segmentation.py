@@ -130,7 +130,7 @@ def test_collect_pairs_skips_missing_class_dir(tmp_path):
 # ── load_pair ─────────────────────────────────────────────────────────────────
 
 
-def test_load_pair_resizes_and_normalizes(tmp_path):
+def test_load_pair_resizes_and_stays_uint8(tmp_path):
     img = np.full((100, 80), 200, dtype=np.uint8)
     mask = np.zeros((100, 80), dtype=np.uint8)
     mask[:50] = 255
@@ -144,8 +144,9 @@ def test_load_pair_resizes_and_normalizes(tmp_path):
 
     assert loaded_img.shape == (32, 32, 1)
     assert loaded_mask.shape == (32, 32, 1)
-    assert loaded_img.max() <= 1.0 and loaded_img.min() >= 0.0
-    assert set(np.unique(loaded_mask)).issubset({0.0, 1.0})
+    assert loaded_img.dtype == loaded_mask.dtype == np.uint8
+    assert set(np.unique(loaded_img)) == {200}
+    assert set(np.unique(loaded_mask)) == {0, 1}
 
 
 def test_load_pair_missing_image_raises(tmp_path):

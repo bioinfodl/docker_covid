@@ -45,7 +45,7 @@ def write_split(
     img_size = params["img_size"][0]
     return write_samples(
         [f.name for f in img_paths], lambda i: load_pair(img_paths[i], mask_paths[i], img_size),
-        [out_x_path, out_m_path], (img_size, img_size, 1), "float32",
+        [out_x_path, out_m_path], (img_size, img_size, 1), "uint8",
         params["max_failed_ratio"], desc,
     )
 

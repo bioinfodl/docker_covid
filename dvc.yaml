@@ -44,6 +44,7 @@ stages:
     cmd: python trainer/scripts/train.py
     deps:
       - trainer/scripts/train.py
+      - trainer/src/ds_covid/normalization.py
       - trainer/src/ds_covid/models.py
       - trainer/src/ds_covid/splitting.py
       - data/processed/X_train.npy
@@ -65,6 +66,8 @@ stages:
     cmd: python trainer/scripts/evaluate.py
     deps:
       - trainer/scripts/evaluate.py
+      - trainer/src/ds_covid/normalization.py
+      - trainer/src/ds_covid/data.py
       - data/models/classification.keras
       - data/processed/X_test.npy
       - data/processed/y_test.npy
@@ -99,6 +102,7 @@ stages:
     cmd: python trainer/scripts/train_segmentation.py
     deps:
       - trainer/scripts/train_segmentation.py
+      - trainer/src/ds_covid/normalization.py
       - trainer/src/ds_covid/segmentation.py
       - trainer/src/ds_covid/data.py
       - trainer/src/ds_covid/splitting.py
@@ -121,6 +125,8 @@ stages:
     cmd: python trainer/scripts/evaluate_segmentation.py
     deps:
       - trainer/scripts/evaluate_segmentation.py
+      - trainer/src/ds_covid/normalization.py
+      - trainer/src/ds_covid/data.py
       - trainer/src/ds_covid/segmentation.py
       - data/models/segmentation.keras
       - data/processed/segmentation/X_test.npy

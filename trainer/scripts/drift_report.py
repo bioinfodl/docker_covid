@@ -21,6 +21,10 @@ from evidently.metrics import ColumnDriftMetric
 from evidently.report import Report
 
 REPO_ROOT  = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(REPO_ROOT / "trainer" / "src"))
+
+from ds_covid.normalization import to_classifier_input  # noqa: E402
+
 MODELS_DIR = REPO_ROOT / "data" / "models"
 PROCESSED  = REPO_ROOT / "data" / "processed"
 DRIFT_DIR  = REPO_ROOT / "outputs" / "drift"
@@ -72,7 +76,7 @@ def _reference_scores() -> pd.DataFrame:
     """Distribution de référence : scores du modèle sur un échantillon de train."""
     model = tf.keras.models.load_model(MODELS_DIR / "classification.keras")
     x_train = np.load(PROCESSED / "X_train.npy", mmap_mode="r")
-    predictions = model.predict(_sample_reference(x_train), verbose=0)
+    predictions = model.predict(to_classifier_input(_sample_reference(x_train)), verbose=0)
     return pd.DataFrame(predictions, columns=CLASS_NAMES)
 
 

@@ -34,6 +34,7 @@ from ds_covid.mlflow_utils import (  # noqa: E402
     collect_run_tags,
     flatten_params,
 )
+from ds_covid.normalization import to_mask_target, to_unet_input  # noqa: E402
 from ds_covid.segmentation import (  # noqa: E402
     build_unet,
     combined_loss,
@@ -69,8 +70,15 @@ def main() -> None:
     idx_train, idx_val = split_by_source(ids, sp["val_split"], prep["random_seed"])
     print(f"[INFO] Train={len(idx_train)}  Val={len(idx_val)}", flush=True)
 
-    train_seq = MemmapSequence(X_train, M_train, batch_size=sp["batch_size"], shuffle=True, indices=idx_train)
-    val_seq   = MemmapSequence(X_train, M_train, batch_size=sp["batch_size"], shuffle=False, indices=idx_val)
+    def make_sequence(indices: np.ndarray, batch_size: int, shuffle: bool) -> MemmapSequence:
+        """Sert les paires image/mask de `indices`, normalisées au chargement."""
+        return MemmapSequence(
+            X_train, M_train, batch_size=batch_size, shuffle=shuffle, indices=indices,
+            x_transform=to_unet_input, y_transform=to_mask_target,
+        )
+
+    train_seq = make_sequence(idx_train, sp["batch_size"], shuffle=True)
+    val_seq   = make_sequence(idx_val, sp["batch_size"], shuffle=False)
 
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI", mlp["tracking_uri"])
     mlflow.set_tracking_uri(tracking_uri)
@@ -138,8 +146,8 @@ def main() -> None:
 
         # Fine-tuner tout l'encoder demande de stocker les gradients/activations de tout le
         # réseau : ça peut faire déborder la mémoire GPU au même batch size qu'en phase 1.
-        train_seq_ft = MemmapSequence(X_train, M_train, batch_size=sp["fine_tune_batch_size"], shuffle=True, indices=idx_train)
-        val_seq_ft   = MemmapSequence(X_train, M_train, batch_size=sp["fine_tune_batch_size"], shuffle=False, indices=idx_val)
+        train_seq_ft = make_sequence(idx_train, sp["fine_tune_batch_size"], shuffle=True)
+        val_seq_ft   = make_sequence(idx_val, sp["fine_tune_batch_size"], shuffle=False)
 
         history_finetune = model.fit(
             train_seq_ft,

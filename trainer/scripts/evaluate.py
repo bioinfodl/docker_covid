@@ -4,6 +4,7 @@ Lit  : data/models/classification.keras + data/processed/{X,y}_test.npy
 Écrit: outputs/evaluation_report.json
 """
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,11 @@ import tensorflow as tf
 from sklearn.metrics import classification_report, confusion_matrix
 
 REPO_ROOT      = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(REPO_ROOT / "trainer" / "src"))
+
+from ds_covid.data import MemmapSequence  # noqa: E402
+from ds_covid.normalization import to_classifier_input  # noqa: E402
+
 MODELS_DIR     = REPO_ROOT / "data" / "models"
 PROCESSED      = REPO_ROOT / "data" / "processed"
 EVAL_FILE      = REPO_ROOT / "outputs" / "evaluation_report.json"
@@ -30,7 +36,10 @@ def main() -> None:
     y_test = np.load(PROCESSED / "y_test.npy")
     print(f"[INFO] Évaluation sur {len(X_test)} images", flush=True)
 
-    y_pred_proba = model.predict(X_test, batch_size=32, verbose=0)
+    test_seq = MemmapSequence(
+        X_test, y_test, batch_size=32, shuffle=False, x_transform=to_classifier_input
+    )
+    y_pred_proba = model.predict(test_seq, verbose=0)
     y_pred = np.argmax(y_pred_proba, axis=1)
 
     accuracy = float(np.mean(y_pred == y_test))

@@ -17,6 +17,8 @@ import yaml
 REPO_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "trainer" / "src"))
 
+from ds_covid.data import MemmapSequence  # noqa: E402
+from ds_covid.normalization import to_mask_target, to_unet_input  # noqa: E402
 from ds_covid.segmentation import clean_mask, dice_coef, iou_metric  # noqa: E402
 
 PARAMS_FILE = REPO_ROOT / "params.yaml"
@@ -36,11 +38,14 @@ def main() -> None:
     print(f"[INFO] Chargement modèle : {model_path}", flush=True)
     model = tf.keras.models.load_model(model_path, compile=False)
 
-    X_test = np.load(PROCESSED / "X_test.npy")
-    M_test = np.load(PROCESSED / "M_test.npy")
+    X_test = np.load(PROCESSED / "X_test.npy", mmap_mode="r")
+    M_test = to_mask_target(np.load(PROCESSED / "M_test.npy"))
     print(f"[INFO] Évaluation sur {len(X_test)} images", flush=True)
 
-    preds = model.predict(X_test, batch_size=sp["batch_size"], verbose=0)
+    test_seq = MemmapSequence(
+        X_test, M_test, batch_size=sp["batch_size"], shuffle=False, x_transform=to_unet_input
+    )
+    preds = model.predict(test_seq, verbose=0)
 
     raw_dice = float(dice_coef(M_test, preds))
     raw_iou  = float(iou_metric(M_test, preds))

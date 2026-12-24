@@ -127,19 +127,20 @@ def collect_pairs(split_dir: Path, classes: dict) -> Tuple[list[Path], list[Path
 def load_pair(img_path: Path, mask_path: Path, img_size: int) -> Tuple[np.ndarray, np.ndarray]:
     """Charge et redimensionne une paire (image, mask) pour l'entraînement du U-Net.
 
-    L'image est en niveaux de gris, normalisée dans [0, 1]. Le mask est redimensionné
-    en INTER_NEAREST (pour rester binaire) puis seuillé à {0, 1}.
+    Les deux sont en uint8 (normalisés au chargement, cf. ds_covid.normalization) :
+    l'image en niveaux de gris, le mask redimensionné en INTER_NEAREST (pour rester
+    binaire) puis seuillé à {0, 1}.
     """
     img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
     if img is None:
         raise FileNotFoundError(f"Impossible de charger l'image: {img_path}")
     img = cv2.resize(img, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
-    img = (img.astype("float32") / 255.0).reshape(img_size, img_size, 1)
+    img = img.reshape(img_size, img_size, 1)
 
     mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
     if mask is None:
         raise FileNotFoundError(f"Impossible de charger le mask: {mask_path}")
     mask = cv2.resize(mask, (img_size, img_size), interpolation=cv2.INTER_NEAREST)
-    mask = (mask > 127).astype("float32").reshape(img_size, img_size, 1)
+    mask = (mask > 127).astype("uint8").reshape(img_size, img_size, 1)
 
     return img, mask

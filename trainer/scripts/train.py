@@ -36,6 +36,7 @@ from ds_covid.mlflow_utils import (  # noqa: E402
     flatten_params,
 )
 from ds_covid.models import build_cnn  # noqa: E402
+from ds_covid.normalization import to_classifier_input  # noqa: E402
 from ds_covid.splitting import split_by_source  # noqa: E402
 
 PARAMS_FILE  = REPO_ROOT / "params.yaml"
@@ -80,9 +81,12 @@ def main() -> None:
     # par EarlyStopping/ReduceLROnPlateau).
     train_seq = MemmapSequence(
         X_train, y_train, batch_size=tp["batch_size"], shuffle=True,
-        indices=idx_train, class_weight=class_weight_dict,
+        indices=idx_train, class_weight=class_weight_dict, x_transform=to_classifier_input,
     )
-    val_seq = MemmapSequence(X_train, y_train, batch_size=tp["batch_size"], shuffle=False, indices=idx_val)
+    val_seq = MemmapSequence(
+        X_train, y_train, batch_size=tp["batch_size"], shuffle=False, indices=idx_val,
+        x_transform=to_classifier_input,
+    )
 
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI", mlp["tracking_uri"])
     mlflow.set_tracking_uri(tracking_uri)

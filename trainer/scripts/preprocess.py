@@ -83,7 +83,7 @@ def write_split(
     )
 
     def load_sample(i: int) -> tuple[np.ndarray]:
-        """Prétraite l'image i, normalisée vers [-1, 1]."""
+        """Prétraite l'image i, gardée en uint8 (normalisée au chargement)."""
         f = paths[i]
         arr = process_single_image(
             img_path=f,
@@ -92,15 +92,11 @@ def write_split(
             denoising_method=denoising_method,
             clahe_processor=clahe_processor,
             target_size=img_w,
-        ).astype("float32")
-        # [-1, 1] plutôt que minmax [0, 1] (exploré dans train.ipynb) : doit
-        # rester identique à backend/app/features/preprocessing.py::preprocess_image,
-        # qui applique exactement (arr / 127.5) - 1.0 à l'inférence — un écart ici
-        # provoquerait un train/serving skew (déjà rencontré une fois sur ce projet).
-        return ((arr / 127.5) - 1.0).reshape(img_h, img_w, 1),
+        )
+        return (arr.reshape(img_h, img_w, 1),)
 
     kept = write_samples(
-        [f.name for f in paths], load_sample, [out_x_path], (img_h, img_w, 1), "float32",
+        [f.name for f in paths], load_sample, [out_x_path], (img_h, img_w, 1), "uint8",
         params["max_failed_ratio"], desc,
     )
     np.save(out_y_path, np.array(labels, dtype="int32")[kept])
