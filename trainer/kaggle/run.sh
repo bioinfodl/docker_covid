@@ -16,10 +16,33 @@ MARGIN_MINUTES=${MARGIN_MINUTES:-45}
 
 cd "$(dirname "$0")/../.."
 
+require_gpu_session() {  # before the long installation
+    [ "${ALLOW_CPU:-0}" = 1 ] && return
+    nvidia-smi -L 2>/dev/null || compgen -G "/dev/nvidia[0-9]*" \
+        || { echo "[ERREUR] Cette session n'a pas de GPU : choisir l'accélérateur, puis redémarrer la session (ALLOW_CPU=1 pour forcer)"; exit 1; }
+}
+
+isolate_libraries() {
+    # Kaggle puts its own CUDA in LD_LIBRARY_PATH, which wins over the paths built in
+    # TensorFlow: put the CUDA libraries of this environment first, and keep the rest for the
+    # driver (libcuda).
+    local libs
+    libs=$(find "$VENV_DIR"/lib/python3.11/site-packages/nvidia -maxdepth 2 -name lib -type d | paste -sd:)
+    export LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    unset PYTHONPATH  # packages of the Kaggle image, for another Python version
+}
+
 check_gpu() {
     [ "${ALLOW_CPU:-0}" = 1 ] && return
-    python -c 'import sys, tensorflow as tf; sys.exit(not tf.config.list_physical_devices("GPU"))' 2>/dev/null \
-        || { echo "[ERREUR] TensorFlow ne voit aucun GPU (ALLOW_CPU=1 pour forcer)"; exit 1; }
+    local log="$VENV_DIR/check_gpu.log"
+    if python -c 'import sys, tensorflow as tf; sys.exit(not tf.config.list_physical_devices("GPU"))' >"$log" 2>&1; then
+        return
+    fi
+    echo "[ERREUR] La session a un GPU, mais TensorFlow ne peut pas l'utiliser. Son message :"
+    cat "$log"
+    echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
+    nvidia-smi || true
+    exit 1
 }
 
 find_input() {  # find_input <type> <name>: the mount depth depends on the Kaggle input
@@ -99,6 +122,7 @@ compare_dataset() {
 }
 
 START=$(date +%s)
+require_gpu_session
 setup_environment
 export PATH="$VENV_DIR/bin:$PATH"
 export DVC_NO_ANALYTICS=1
@@ -106,6 +130,7 @@ export MLFLOW_TRACKING_URI="sqlite:///$WORK_DIR/mlflow.db"
 export MLFLOW_HTTP_REQUEST_MAX_RETRIES=3
 export DS_COVID_DEADLINE=$((START + SESSION_HOURS * 3600 - MARGIN_MINUTES * 60))
 
+isolate_libraries
 check_gpu
 link_dataset
 restore_previous_session
