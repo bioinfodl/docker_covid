@@ -75,6 +75,10 @@ def main() -> None:
     prep    = p["preprocess"]
     img_h, img_w = prep["img_size"]
 
+    # Poids initiaux, dropout et ordre des images. Sur GPU, de très légers écarts restent
+    # possibles d'un run à l'autre (certaines opérations n'y sont pas déterministes).
+    tf.keras.utils.set_random_seed(prep["random_seed"])
+
     print("[INFO] Chargement données prétraitées…", flush=True)
     # X_test/y_test ne sont pas touchés ici : réservés au stage evaluate, pour un
     # jeu de test jamais vu ni par l'entraînement ni par l'early stopping.

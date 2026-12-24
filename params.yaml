@@ -13,7 +13,7 @@ preprocess:
   img_size: [256, 256]
   max_samples_per_class: null  # limite par classe sur les images BRUTES (null = toutes) — utilisé par augment.py
   test_split: 0.2                # part réservée au test, prélevée avant augmentation — utilisé par augment.py
-  random_seed: 42                # seed du split train/test (augment.py) ET du split train/val (train.py)
+  random_seed: 42                # seed du split train/test (augment.py), du split train/val et des entraînements
   masking: true                 # applique le mask de segmentation des poumons
   cropping: true                 # recadre + padde sur la région des poumons (nécessite masking)
   clahe: true                    # améliore le contraste local (CLAHE)

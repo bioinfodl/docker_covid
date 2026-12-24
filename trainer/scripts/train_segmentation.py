@@ -82,6 +82,10 @@ def main() -> None:
     prep = p["preprocess"]
     img_h, img_w = prep["img_size"]
 
+    # Poids initiaux, dropout et ordre des images. Sur GPU, de très légers écarts restent
+    # possibles d'un run à l'autre (certaines opérations n'y sont pas déterministes).
+    tf.keras.utils.set_random_seed(prep["random_seed"])
+
     print("[INFO] Chargement données prétraitées…", flush=True)
     X_train = np.load(PROCESSED / "X_train.npy", mmap_mode="r")
     M_train = np.load(PROCESSED / "M_train.npy", mmap_mode="r")
