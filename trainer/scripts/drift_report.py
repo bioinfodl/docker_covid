@@ -33,6 +33,7 @@ CLASS_NAMES = ["COVID", "Normal", "Viral_Pneumonia", "Lung_Opacity"]
 TELEMETRY_LOGGER_NAME = "app.predict.telemetry"
 PSI_ALERT_THRESHOLD = 0.2
 REFERENCE_SAMPLE_SIZE = 500
+REFERENCE_SEED = 42
 
 LOG_SERVICE_BASE_URL = os.getenv("LOG_SERVICE_BASE_URL", "http://localhost:5002")
 
@@ -59,12 +60,19 @@ def _fetch_production_scores() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _sample_reference(x_train: np.ndarray) -> np.ndarray:
+    """Tire des images au hasard (seed fixe) : X_train est trié par classe, ses
+    premières lignes sont toutes des COVID."""
+    size = min(REFERENCE_SAMPLE_SIZE, len(x_train))
+    rng = np.random.default_rng(REFERENCE_SEED)
+    return x_train[np.sort(rng.choice(len(x_train), size=size, replace=False))]
+
+
 def _reference_scores() -> pd.DataFrame:
     """Distribution de référence : scores du modèle sur un échantillon de train."""
     model = tf.keras.models.load_model(MODELS_DIR / "classification.keras")
-    x_train = np.load(PROCESSED / "X_train.npy")
-    sample = x_train[:REFERENCE_SAMPLE_SIZE]
-    predictions = model.predict(sample, verbose=0)
+    x_train = np.load(PROCESSED / "X_train.npy", mmap_mode="r")
+    predictions = model.predict(_sample_reference(x_train), verbose=0)
     return pd.DataFrame(predictions, columns=CLASS_NAMES)
 
 
