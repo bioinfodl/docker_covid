@@ -14,7 +14,6 @@ import numpy as np
 import tensorflow as tf
 import yaml
 from dotenv import load_dotenv
-from sklearn.model_selection import train_test_split
 from sklearn.utils.class_weight import compute_class_weight
 from tqdm.keras import TqdmCallback
 
@@ -37,6 +36,7 @@ from ds_covid.mlflow_utils import (  # noqa: E402
     flatten_params,
 )
 from ds_covid.models import build_cnn  # noqa: E402
+from ds_covid.splitting import split_by_source  # noqa: E402
 
 PARAMS_FILE  = REPO_ROOT / "params.yaml"
 PROCESSED    = REPO_ROOT / "data" / "processed"
@@ -63,12 +63,8 @@ def main() -> None:
     y_train = np.load(PROCESSED / "y_train.npy")
     print(f"[INFO] Train (avant split val) = {len(X_train)}", flush=True)
 
-    idx_train, idx_val = train_test_split(
-        np.arange(len(y_train)),
-        test_size=tp["val_split"],
-        stratify=y_train,
-        random_state=prep["random_seed"],
-    )
+    ids = np.load(PROCESSED / "ids_train.npy")
+    idx_train, idx_val = split_by_source(ids, tp["val_split"], prep["random_seed"])
     print(f"[INFO] Train={len(idx_train)}  Val={len(idx_val)}", flush=True)
 
     class_weights = compute_class_weight(

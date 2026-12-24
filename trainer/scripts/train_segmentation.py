@@ -18,7 +18,6 @@ import numpy as np
 import tensorflow as tf
 import yaml
 from dotenv import load_dotenv
-from sklearn.model_selection import train_test_split
 from tqdm.keras import TqdmCallback
 
 TRAINER_ROOT = Path(__file__).parent.parent
@@ -41,6 +40,7 @@ from ds_covid.segmentation import (  # noqa: E402
     dice_coef,
     iou_metric,
 )
+from ds_covid.splitting import split_by_source  # noqa: E402
 
 PARAMS_FILE  = REPO_ROOT / "params.yaml"
 PROCESSED    = REPO_ROOT / "data" / "processed" / "segmentation"
@@ -65,11 +65,8 @@ def main() -> None:
     M_train = np.load(PROCESSED / "M_train.npy", mmap_mode="r")
     print(f"[INFO] Train (avant split val) = {len(X_train)}", flush=True)
 
-    idx_train, idx_val = train_test_split(
-        np.arange(len(X_train)),
-        test_size=sp["val_split"],
-        random_state=prep["random_seed"],
-    )
+    ids = np.load(PROCESSED / "ids_train.npy")
+    idx_train, idx_val = split_by_source(ids, sp["val_split"], prep["random_seed"])
     print(f"[INFO] Train={len(idx_train)}  Val={len(idx_val)}", flush=True)
 
     train_seq = MemmapSequence(X_train, M_train, batch_size=sp["batch_size"], shuffle=True, indices=idx_train)

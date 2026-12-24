@@ -2,7 +2,8 @@
 
 Lit  : data/augmented/{train,test}/{classe}/{images,masks}/  (sortie du stage augment,
        déjà splittée — le split train/test est fait dans augment.py, avant augmentation)
-Écrit: data/processed/{X,y}_{train,test}.npy
+Écrit: data/processed/{X,y}_{train,test}.npy + ids_train.npy ("classe/nom", pour le
+       split train/val par image d'origine)
 
 Pipeline par image (voir ds_covid.preprocessing.process_single_image) :
   denoising (optionnel) → masking + crop poumons (optionnel) → CLAHE (optionnel) → resize
@@ -21,6 +22,7 @@ sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
 from ds_covid.preprocessing import process_single_image  # noqa: E402
 from ds_covid.sample_writer import write_samples  # noqa: E402
+from ds_covid.splitting import sample_id  # noqa: E402
 
 PARAMS_FILE = REPO_ROOT / "params.yaml"
 AUGMENTED_DIR = REPO_ROOT / "data" / "augmented"
@@ -114,6 +116,7 @@ def main() -> None:
     train_paths, train_labels = list_files(AUGMENTED_DIR / "train", params["classes"])
     print(f"[INFO] Train : {len(train_paths)} images", flush=True)
     kept_train = write_split(train_paths, train_labels, params, OUT_DIR / "X_train.npy", OUT_DIR / "y_train.npy", "Train")
+    np.save(OUT_DIR / "ids_train.npy", np.array([sample_id(train_paths[i]) for i in kept_train]))
 
     test_paths, test_labels = list_files(AUGMENTED_DIR / "test", params["classes"])
     print(f"[INFO] Test : {len(test_paths)} images", flush=True)

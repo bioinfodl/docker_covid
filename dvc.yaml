@@ -25,6 +25,7 @@ stages:
       - trainer/scripts/preprocess.py
       - trainer/src/ds_covid/preprocessing.py
       - trainer/src/ds_covid/sample_writer.py
+      - trainer/src/ds_covid/splitting.py
       - data/augmented
     params:
       - params.yaml:
@@ -34,6 +35,7 @@ stages:
       - data/processed/X_test.npy
       - data/processed/y_train.npy
       - data/processed/y_test.npy
+      - data/processed/ids_train.npy
     metrics:
       - outputs/preprocess_stats.json:
           cache: false
@@ -43,8 +45,10 @@ stages:
     deps:
       - trainer/scripts/train.py
       - trainer/src/ds_covid/models.py
+      - trainer/src/ds_covid/splitting.py
       - data/processed/X_train.npy
       - data/processed/y_train.npy
+      - data/processed/ids_train.npy
     params:
       - params.yaml:
           - train
@@ -74,6 +78,7 @@ stages:
       - trainer/scripts/preprocess_segmentation.py
       - trainer/src/ds_covid/segmentation.py
       - trainer/src/ds_covid/sample_writer.py
+      - trainer/src/ds_covid/splitting.py
       - data/augmented
     params:
       - params.yaml:
@@ -85,6 +90,7 @@ stages:
       - data/processed/segmentation/X_test.npy
       - data/processed/segmentation/M_train.npy
       - data/processed/segmentation/M_test.npy
+      - data/processed/segmentation/ids_train.npy
     metrics:
       - outputs/preprocess_segmentation_stats.json:
           cache: false
@@ -95,8 +101,10 @@ stages:
       - trainer/scripts/train_segmentation.py
       - trainer/src/ds_covid/segmentation.py
       - trainer/src/ds_covid/data.py
+      - trainer/src/ds_covid/splitting.py
       - data/processed/segmentation/X_train.npy
       - data/processed/segmentation/M_train.npy
+      - data/processed/segmentation/ids_train.npy
     params:
       - params.yaml:
           - segmentation

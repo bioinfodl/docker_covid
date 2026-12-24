@@ -4,7 +4,7 @@ Lit  : data/augmented/{train,test}/{classe}/{images,masks}/  (même sortie que l
        stage `augment` utilisé par le pipeline de classification — la segmentation
        réutilise donc directement les mêmes paires image/mask, déjà augmentées et
        splittées train/test)
-Écrit: data/processed/segmentation/{X,M}_{train,test}.npy
+Écrit: data/processed/segmentation/{X,M}_{train,test}.npy + ids_train.npy
 
 Contrairement à ds_covid.preprocessing.process_single_image (pipeline classification),
 on ne masque/crop/CLAHE PAS l'image ici : le mask est la cible à prédire, pas une
@@ -14,6 +14,7 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 TRAINER_ROOT = Path(__file__).parent.parent
@@ -22,6 +23,7 @@ sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
 from ds_covid.sample_writer import write_samples  # noqa: E402
 from ds_covid.segmentation import collect_pairs, load_pair  # noqa: E402
+from ds_covid.splitting import sample_id  # noqa: E402
 
 PARAMS_FILE = REPO_ROOT / "params.yaml"
 AUGMENTED_DIR = REPO_ROOT / "data" / "augmented"
@@ -64,6 +66,8 @@ def main() -> None:
             img_paths, mask_paths, params,
             OUT_DIR / f"X_{split}.npy", OUT_DIR / f"M_{split}.npy", split.capitalize(),
         )
+        if split == "train":
+            np.save(OUT_DIR / "ids_train.npy", np.array([sample_id(img_paths[i]) for i in kept]))
         stats[split] = len(kept)
         stats[f"failed_{split}"] = len(img_paths) - len(kept)
 

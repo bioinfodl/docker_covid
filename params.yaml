@@ -31,13 +31,13 @@ train:
   epochs: 30              # EarlyStopping arrête avant si val_loss stagne (patience: 5)
   batch_size: 32
   learning_rate: 0.001
-  val_split: 0.15          # part de X_train réservée à la validation (early stopping / LR schedule)
+  val_split: 0.15          # part des images D'ORIGINE du train réservée à la validation (leurs variantes sont écartées)
 
 segmentation:
   # U-Net (encoder MobileNetV2 pré-entraîné) pour la segmentation pulmonaire — génère le
   # mask des images de predict/ (qui n'en ont pas), pour appliquer à l'inférence le même
   # masking/crop que celui du pipeline de classification (cf. preprocess.masking/cropping).
-  val_split: 0.15                # part du train (data/augmented/train) réservée à la validation
+  val_split: 0.15                # idem train.val_split : par image d'origine
   freeze_epochs: 8                # phase 1 : encoder gelé, seul le decoder apprend
   freeze_lr: 0.001
   fine_tune_epochs: 25             # phase 2 : encoder dégelé, fine-tuning complet
