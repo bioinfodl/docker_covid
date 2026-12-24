@@ -29,6 +29,7 @@ from ds_covid.paths import (  # noqa: E402
     OUTPUTS_DIR,
     PROCESSED_DIR,
 )
+from ds_covid.splitting import source_id  # noqa: E402
 
 PROCESSED = PROCESSED_DIR
 DRIFT_DIR = OUTPUTS_DIR / "drift"
@@ -68,19 +69,22 @@ def _fetch_production_scores() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _sample_reference(x_train: np.ndarray) -> np.ndarray:
-    """Tire des images au hasard (seed fixe) : X_train est trié par classe, ses
-    premières lignes sont toutes des COVID."""
-    size = min(REFERENCE_SAMPLE_SIZE, len(x_train))
+def _sample_reference(x_train: np.ndarray, ids: np.ndarray) -> np.ndarray:
+    """Tire des images d'origine au hasard (seed fixe) : X_train est trié par classe, ses
+    premières lignes sont toutes des COVID. Les variantes augmentées sont exclues, l'API
+    ne recevant que de vraies radios."""
+    originals = np.flatnonzero([source_id(i) == i for i in ids])
+    size = min(REFERENCE_SAMPLE_SIZE, len(originals))
     rng = np.random.default_rng(REFERENCE_SEED)
-    return x_train[np.sort(rng.choice(len(x_train), size=size, replace=False))]
+    return x_train[np.sort(rng.choice(originals, size=size, replace=False))]
 
 
 def _reference_scores() -> pd.DataFrame:
     """Distribution de référence : scores du modèle sur un échantillon de train."""
     model = tf.keras.models.load_model(MODELS_DIR / "classification.keras")
     x_train = np.load(PROCESSED / "X_train.npy", mmap_mode="r")
-    predictions = model.predict(to_classifier_input(_sample_reference(x_train)), verbose=0)
+    sample = _sample_reference(x_train, np.load(PROCESSED / "ids_train.npy"))
+    predictions = model.predict(to_classifier_input(sample), verbose=0)
     return pd.DataFrame(predictions, columns=CLASS_NAMES)
 
 
