@@ -1,7 +1,8 @@
 """Full pipeline on CPU: `dvc repro` over fake images, interrupted then resumed.
 
 The classification and U-Net branches only share the augment stage: each runs in its own
-workspace, both at the same time. Together they cover every stage of dvc.yaml.
+workspace, both at the same time. compare_masks, which needs both models, is then run
+on its own. Together they cover every stage of dvc.yaml.
 """
 import json
 import os
@@ -20,6 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 IMAGES_PER_CLASS = 20
 MAX_RUNS = 5
 CLASSIFICATION, SEGMENTATION = "evaluate", "evaluate_segmentation"
+NEEDS_BOTH = "compare_masks"
 
 
 def _write_fake_dataset(root: Path, classes: list[str]) -> None:
@@ -36,6 +38,10 @@ def _write_fake_dataset(root: Path, classes: list[str]) -> None:
             cv2.imwrite(str(root / name / "masks" / f"{name}-{i}.png"), mask)
 
 
+def _repro(workspace: Path, target: str, **extra_env: str) -> subprocess.CompletedProcess:
+    return _run(workspace, "-m", "dvc", "repro", target, **extra_env)
+
+
 def _small_params() -> dict:
     """Keep the real pipeline options, only smaller."""
     params = yaml.safe_load((REPO_ROOT / "params.yaml").read_text(encoding="utf-8"))
@@ -48,7 +54,8 @@ def _small_params() -> dict:
     return params
 
 
-def _repro(workspace: Path, target: str, **extra_env: str) -> subprocess.CompletedProcess:
+def _run(workspace: Path, *args: str, **extra_env: str) -> subprocess.CompletedProcess:
+    """Run Python in a workspace, cut off from the caller's credentials and settings."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DAGSHUB_", "DS_COVID_", "PYTHONPATH"))}
     env |= {
         "PATH": f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}",
@@ -56,7 +63,7 @@ def _repro(workspace: Path, target: str, **extra_env: str) -> subprocess.Complet
         "CUDA_VISIBLE_DEVICES": "-1", "DVC_NO_ANALYTICS": "1", **extra_env,
     }
     return subprocess.run(
-        [sys.executable, "-m", "dvc", "repro", target],
+        [sys.executable, *args],
         cwd=workspace, env=env, capture_output=True, text=True, timeout=300, check=False,
     )
 
@@ -100,10 +107,10 @@ def _read_json(workspace: Path, name: str) -> dict:
     return json.loads((workspace / "outputs" / name).read_text(encoding="utf-8"))
 
 
-def test_the_two_targets_cover_the_whole_pipeline(pipeline):
+def test_the_targets_cover_the_whole_pipeline(pipeline):
     declared = set(yaml.safe_load((REPO_ROOT / "dvc.yaml").read_text(encoding="utf-8"))["stages"])
     locks = [yaml.safe_load((w / "dvc.lock").read_text(encoding="utf-8")) for w, _ in pipeline.values()]
-    assert set().union(*(lock["stages"] for lock in locks)) == declared
+    assert set().union(*(lock["stages"] for lock in locks)) == declared - {NEEDS_BOTH}
 
 
 # one interruption per phase with an epoch left: classifier | U-Net freeze, U-Net fine-tuning
@@ -151,3 +158,14 @@ def test_segmentation_reports(pipeline):
     metrics = _read_json(workspace, "segmentation_metrics.json")
     assert (metrics["freeze_epochs_run"], metrics["fine_tune_epochs_run"]) == (2, 2)
     assert _read_json(workspace, "segmentation_evaluation_report.json")["n_test"] == 16
+
+
+def test_masks_are_compared_on_the_whole_test_set(pipeline):
+    workspace, _ = pipeline[CLASSIFICATION]
+    shutil.copy(pipeline[SEGMENTATION][0] / "data/models/segmentation.keras", workspace / "data/models")
+    result = _run(workspace, "trainer/scripts/compare_masks.py")
+    assert result.returncode == 0, result.stderr[-3000:]
+    report = _read_json(workspace, "mask_comparison.json")
+    accuracy = _read_json(workspace, "evaluation_report.json")["accuracy"]
+    assert report["n_test"] == 16
+    assert report["dataset_masks"]["accuracy"] == pytest.approx(accuracy)

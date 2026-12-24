@@ -142,3 +142,22 @@ stages:
     outs:
       - outputs/segmentation_evaluation_report.json:
           cache: false
+
+  compare_masks:
+    cmd: python trainer/scripts/compare_masks.py
+    deps:
+      - trainer/scripts/compare_masks.py
+      - trainer/src/ds_covid/normalization.py
+      - trainer/src/ds_covid/preprocessing.py
+      - trainer/src/ds_covid/segmentation.py
+      - data/augmented
+      - data/models/classification.keras
+      - data/models/segmentation.keras
+    params:
+      - params.yaml:
+          - preprocess
+          - segmentation.clean_mask_components
+          - segmentation.clean_mask_closing_kernel
+    outs:
+      - outputs/mask_comparison.json:
+          cache: false
