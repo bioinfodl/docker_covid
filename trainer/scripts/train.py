@@ -120,8 +120,11 @@ def main() -> None:
             verbose=0,
         )
 
-        val_acc  = float(history.history["val_accuracy"][-1])
-        val_loss = float(history.history["val_loss"][-1])
+        # EarlyStopping a restauré les poids de la meilleure epoch : on mesure ce
+        # modèle-là, pas la dernière epoch (même principe que train_segmentation.py).
+        eval_metrics = model.evaluate(val_seq, verbose=0, return_dict=True)
+        val_acc  = float(eval_metrics["accuracy"])
+        val_loss = float(eval_metrics["loss"])
 
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
         model_path = MODELS_DIR / "classification.keras"
