@@ -22,7 +22,7 @@ require_gpu_session() {  # before the long installation
         || { echo "[ERREUR] Cette session n'a pas de GPU : choisir l'accélérateur, puis redémarrer la session (ALLOW_CPU=1 pour forcer)"; exit 1; }
 }
 
-isolate_libraries() {
+isolate_environment() {
     # Kaggle puts its own CUDA in LD_LIBRARY_PATH, which wins over the paths built in
     # TensorFlow: put the CUDA libraries of this environment first, and keep the rest for the
     # driver (libcuda).
@@ -30,6 +30,7 @@ isolate_libraries() {
     libs=$(find "$VENV_DIR"/lib/python3.11/site-packages/nvidia -maxdepth 2 -name lib -type d | paste -sd:)
     export LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     unset PYTHONPATH  # packages of the Kaggle image, for another Python version
+    export MPLBACKEND=agg  # Jupyter sets its own backend, absent here: importing Keras fails
 }
 
 check_gpu() {
@@ -130,7 +131,7 @@ export MLFLOW_TRACKING_URI="sqlite:///$WORK_DIR/mlflow.db"
 export MLFLOW_HTTP_REQUEST_MAX_RETRIES=3
 export DS_COVID_DEADLINE=$((START + SESSION_HOURS * 3600 - MARGIN_MINUTES * 60))
 
-isolate_libraries
+isolate_environment
 check_gpu
 link_dataset
 restore_previous_session
