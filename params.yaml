@@ -20,6 +20,7 @@ preprocess:
   clahe_clip_limit: 2.0           # limite de contraste CLAHE (plus haut = plus de contraste, plus de bruit amplifié)
   clahe_tile_grid_size: [8, 8]    # taille de la grille CLAHE (nombre de tuiles par axe)
   denoising_method: null         # "gaussian" ou null pour aucun denoising
+  max_failed_ratio: 0.01         # images illisibles/sans poumon tolérées (écartées) avant d'arrêter le stage
   classes:
     COVID: 0
     Normal: 1

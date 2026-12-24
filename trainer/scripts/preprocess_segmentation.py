@@ -15,13 +15,12 @@ import sys
 from pathlib import Path
 
 import yaml
-from numpy.lib.format import open_memmap
-from tqdm import tqdm
 
 TRAINER_ROOT = Path(__file__).parent.parent
 REPO_ROOT = TRAINER_ROOT.parent
 sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
+from ds_covid.sample_writer import write_samples  # noqa: E402
 from ds_covid.segmentation import collect_pairs, load_pair  # noqa: E402
 
 PARAMS_FILE = REPO_ROOT / "params.yaml"
@@ -35,25 +34,18 @@ def load_params() -> dict:
         return yaml.safe_load(f)["preprocess"]
 
 
-def write_split(img_paths, mask_paths, img_size: int, out_x_path: Path, out_m_path: Path, desc: str) -> None:
+def write_split(
+    img_paths, mask_paths, params: dict, out_x_path: Path, out_m_path: Path, desc: str
+) -> list[int]:
     """Prétraite une liste de paires et les écrit directement sur disque (memmap),
-    sans jamais garder l'ensemble des images en RAM (même contrainte que preprocess.py)."""
-    X = open_memmap(out_x_path, mode="w+", dtype="float32", shape=(len(img_paths), img_size, img_size, 1))
-    M = open_memmap(out_m_path, mode="w+", dtype="float32", shape=(len(img_paths), img_size, img_size, 1))
-
-    kept = 0
-    for i, (img_path, mask_path) in enumerate(tqdm(list(zip(img_paths, mask_paths, strict=True)), desc=desc)):
-        try:
-            img, mask = load_pair(img_path, mask_path, img_size)
-            X[i] = img
-            M[i] = mask
-            kept += 1
-        except Exception as e:
-            print(f"[WARN] {img_path.name}: {e}", flush=True)
-
-    X.flush()
-    M.flush()
-    return kept
+    sans jamais garder l'ensemble des images en RAM (même contrainte que preprocess.py).
+    Une paire en échec est écartée. Renvoie les indices des paires gardées."""
+    img_size = params["img_size"][0]
+    return write_samples(
+        [f.name for f in img_paths], lambda i: load_pair(img_paths[i], mask_paths[i], img_size),
+        [out_x_path, out_m_path], (img_size, img_size, 1), "float32",
+        params["max_failed_ratio"], desc,
+    )
 
 
 def main() -> None:
@@ -69,10 +61,11 @@ def main() -> None:
         img_paths, mask_paths = collect_pairs(AUGMENTED_DIR / split, params["classes"])
         print(f"[INFO] {split} : {len(img_paths)} paires image/mask", flush=True)
         kept = write_split(
-            img_paths, mask_paths, img_h,
+            img_paths, mask_paths, params,
             OUT_DIR / f"X_{split}.npy", OUT_DIR / f"M_{split}.npy", split.capitalize(),
         )
-        stats[split] = kept
+        stats[split] = len(kept)
+        stats[f"failed_{split}"] = len(img_paths) - len(kept)
 
     stats["img_size"] = params["img_size"]
     STATS_FILE.parent.mkdir(parents=True, exist_ok=True)

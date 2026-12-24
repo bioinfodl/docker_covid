@@ -24,6 +24,7 @@ stages:
     deps:
       - trainer/scripts/preprocess.py
       - trainer/src/ds_covid/preprocessing.py
+      - trainer/src/ds_covid/sample_writer.py
       - data/augmented
     params:
       - params.yaml:
@@ -72,11 +73,13 @@ stages:
     deps:
       - trainer/scripts/preprocess_segmentation.py
       - trainer/src/ds_covid/segmentation.py
+      - trainer/src/ds_covid/sample_writer.py
       - data/augmented
     params:
       - params.yaml:
           - preprocess.img_size
           - preprocess.classes
+          - preprocess.max_failed_ratio
     outs:
       - data/processed/segmentation/X_train.npy
       - data/processed/segmentation/X_test.npy

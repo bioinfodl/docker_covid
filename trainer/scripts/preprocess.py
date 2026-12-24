@@ -14,14 +14,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 import yaml
-from numpy.lib.format import open_memmap
-from tqdm import tqdm
 
 TRAINER_ROOT = Path(__file__).parent.parent
 REPO_ROOT = TRAINER_ROOT.parent
 sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
 from ds_covid.preprocessing import process_single_image  # noqa: E402
+from ds_covid.sample_writer import write_samples  # noqa: E402
 
 PARAMS_FILE = REPO_ROOT / "params.yaml"
 AUGMENTED_DIR = REPO_ROOT / "data" / "augmented"
@@ -34,10 +33,9 @@ def load_params() -> dict:
         return yaml.safe_load(f)["preprocess"]
 
 
-def list_files(split_dir: Path, classes: dict) -> tuple[list[Path], list[int], dict]:
+def list_files(split_dir: Path, classes: dict) -> tuple[list[Path], list[int]]:
     """Liste les fichiers d'un split (train ou test), sans charger d'image en mémoire."""
     paths, labels = [], []
-    counts = {}
 
     for class_name, label in classes.items():
         images_dir = split_dir / class_name / "images"
@@ -48,9 +46,14 @@ def list_files(split_dir: Path, classes: dict) -> tuple[list[Path], list[int], d
         files = sorted(images_dir.glob("*.png"))
         paths.extend(files)
         labels.extend([label] * len(files))
-        counts[class_name] = len(files)
 
-    return paths, labels, counts
+    return paths, labels
+
+
+def count_kept(labels: list[int], kept: list[int], classes: dict) -> dict:
+    """Compte par classe les images réellement écrites."""
+    kept_labels = np.array(labels)[kept]
+    return {name: int(np.sum(kept_labels == label)) for name, label in classes.items()}
 
 
 def write_split(
@@ -60,11 +63,10 @@ def write_split(
     out_x_path: Path,
     out_y_path: Path,
     desc: str,
-) -> None:
+) -> list[int]:
     """Prétraite une liste de fichiers et les écrit directement sur disque (memmap),
-    sans jamais garder l'ensemble des images en RAM — indispensable vu le volume
-    (dizaines de milliers d'images après augmentation, largement supérieur à la RAM
-    disponible si on accumulait tout dans un np.array avant sauvegarde)."""
+    sans jamais garder l'ensemble des images en RAM. Une image en échec est écartée
+    avec son label. Renvoie les indices (dans `paths`) des images gardées."""
     img_h, img_w = params["img_size"]
     masking = params.get("masking", False)
     cropping = params.get("cropping", False) and masking
@@ -78,33 +80,29 @@ def write_split(
         else None
     )
 
-    X = open_memmap(out_x_path, mode="w+", dtype="float32", shape=(len(paths), img_h, img_w, 1))
-    y = np.array(labels, dtype="int32")
+    def load_sample(i: int) -> tuple[np.ndarray]:
+        """Prétraite l'image i, normalisée vers [-1, 1]."""
+        f = paths[i]
+        arr = process_single_image(
+            img_path=f,
+            mask_path=f.parent.parent / "masks" / f.name if masking else None,
+            cropping=cropping,
+            denoising_method=denoising_method,
+            clahe_processor=clahe_processor,
+            target_size=img_w,
+        ).astype("float32")
+        # [-1, 1] plutôt que minmax [0, 1] (exploré dans train.ipynb) : doit
+        # rester identique à backend/app/features/preprocessing.py::preprocess_image,
+        # qui applique exactement (arr / 127.5) - 1.0 à l'inférence — un écart ici
+        # provoquerait un train/serving skew (déjà rencontré une fois sur ce projet).
+        return ((arr / 127.5) - 1.0).reshape(img_h, img_w, 1),
 
-    for i, f in enumerate(tqdm(paths, desc=desc)):
-        try:
-            masks_dir = f.parent.parent / "masks"
-            mask_path = masks_dir / f.name if masking else None
-            arr = process_single_image(
-                img_path=f,
-                mask_path=mask_path,
-                cropping=cropping,
-                denoising_method=denoising_method,
-                clahe_processor=clahe_processor,
-                target_size=img_w,
-            )
-            arr = arr.astype("float32")
-            # [-1, 1] plutôt que minmax [0, 1] (exploré dans train.ipynb) : doit
-            # rester identique à backend/app/features/preprocessing.py::preprocess_image,
-            # qui applique exactement (arr / 127.5) - 1.0 à l'inférence — un écart ici
-            # provoquerait un train/serving skew (déjà rencontré une fois sur ce projet).
-            arr = (arr / 127.5) - 1.0          # normalise vers [-1, 1]
-            X[i] = arr.reshape(img_h, img_w, 1)
-        except Exception as e:
-            print(f"[WARN] {f.name}: {e}", flush=True)
-
-    X.flush()
-    np.save(out_y_path, y)
+    kept = write_samples(
+        [f.name for f in paths], load_sample, [out_x_path], (img_h, img_w, 1), "float32",
+        params["max_failed_ratio"], desc,
+    )
+    np.save(out_y_path, np.array(labels, dtype="int32")[kept])
+    return kept
 
 
 def main() -> None:
@@ -113,27 +111,29 @@ def main() -> None:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    train_paths, train_labels, train_counts = list_files(AUGMENTED_DIR / "train", params["classes"])
+    train_paths, train_labels = list_files(AUGMENTED_DIR / "train", params["classes"])
     print(f"[INFO] Train : {len(train_paths)} images", flush=True)
-    write_split(train_paths, train_labels, params, OUT_DIR / "X_train.npy", OUT_DIR / "y_train.npy", "Train")
+    kept_train = write_split(train_paths, train_labels, params, OUT_DIR / "X_train.npy", OUT_DIR / "y_train.npy", "Train")
 
-    test_paths, test_labels, test_counts = list_files(AUGMENTED_DIR / "test", params["classes"])
+    test_paths, test_labels = list_files(AUGMENTED_DIR / "test", params["classes"])
     print(f"[INFO] Test : {len(test_paths)} images", flush=True)
-    write_split(test_paths, test_labels, params, OUT_DIR / "X_test.npy", OUT_DIR / "y_test.npy", "Test")
+    kept_test = write_split(test_paths, test_labels, params, OUT_DIR / "X_test.npy", OUT_DIR / "y_test.npy", "Test")
 
     stats = {
-        "total": len(train_paths) + len(test_paths),
-        "train": len(train_paths),
-        "test":  len(test_paths),
-        "train_per_class": train_counts,
-        "test_per_class": test_counts,
+        "total": len(kept_train) + len(kept_test),
+        "train": len(kept_train),
+        "test":  len(kept_test),
+        "failed_train": len(train_paths) - len(kept_train),
+        "failed_test": len(test_paths) - len(kept_test),
+        "train_per_class": count_kept(train_labels, kept_train, params["classes"]),
+        "test_per_class": count_kept(test_labels, kept_test, params["classes"]),
         "img_size": params["img_size"],
     }
     STATS_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(STATS_FILE, "w", encoding="utf-8") as f:
         json.dump(stats, f, indent=2)
 
-    print(f"[INFO] Train={len(train_paths)}  Test={len(test_paths)}", flush=True)
+    print(f"[INFO] Train={len(kept_train)}  Test={len(kept_test)}", flush=True)
     print(f"[INFO] Sauvegardé dans {OUT_DIR}", flush=True)
 
 
