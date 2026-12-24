@@ -2,7 +2,10 @@
 import os
 from unittest.mock import Mock
 
+import pytest
+from ds_covid import mlflow_utils
 from ds_covid.mlflow_utils import DualMlflowRun
+from mlflow.exceptions import MlflowException
 
 
 def test_configure_remote_restores_mlflow_environment(monkeypatch):
@@ -92,3 +95,62 @@ def test_configure_remote_retries_run_creation_after_new_experiment(monkeypatch)
         "experiment_id": "42",
         "tags": {},
     }
+
+
+@pytest.fixture
+def mirror(monkeypatch):
+    """Miroir connecté à un faux client, sans attente réelle."""
+    monkeypatch.setattr("ds_covid.mlflow_utils.time.sleep", lambda _: None)
+    monkeypatch.setattr(mlflow_utils, "_REMOTE_RETRY_COOLDOWN_SECONDS", 0)
+    run = DualMlflowRun("experiment")
+    run.remote_client = Mock()
+    run.remote_run_id = "remote-run"
+    return run
+
+
+def test_metrics_written_during_an_outage_are_sent_afterwards(mirror):
+    log_metric = mirror.remote_client.log_metric
+    log_metric.side_effect = ConnectionError("down")
+    mirror.log_remote_metrics({"val_loss": 0.5}, step=0)
+    mirror.log_remote_metrics({"val_loss": 0.4}, step=1)
+    log_metric.reset_mock(side_effect=True)
+
+    mirror.log_remote_metrics({"val_loss": 0.3}, step=2)
+
+    assert [c.kwargs["step"] for c in log_metric.call_args_list] == [0, 1, 2]
+    assert not mirror._pending
+
+
+def test_no_remote_attempt_during_cooldown(mirror, monkeypatch):
+    monkeypatch.setattr(mlflow_utils, "_REMOTE_RETRY_COOLDOWN_SECONDS", 3600)
+    mirror.remote_client.log_metric.side_effect = ConnectionError("down")
+    mirror.log_remote_metrics({"a": 1.0, "b": 2.0, "c": 3.0})
+    assert mirror.remote_client.log_metric.call_count == 1
+    assert len(mirror._pending) == 3
+
+
+def test_refused_write_does_not_block_the_next_ones(mirror):
+    refused = MlflowException.invalid_parameter_value("bad")
+    mirror.remote_client.log_metric.side_effect = [refused, None]
+    mirror.log_remote_metrics({"a": 1.0, "b": 2.0})
+    assert mirror.remote_client.log_metric.call_count == 2
+    assert not mirror._pending
+
+
+@pytest.mark.parametrize(
+    "error", [ConnectionError("down"), MlflowException.invalid_parameter_value("refused")]
+)
+def test_model_is_not_registered_when_its_upload_failed(mirror, monkeypatch, error):
+    monkeypatch.setattr("ds_covid.mlflow_utils.mlflow.keras.save_model", lambda *_: None)
+    mirror.remote_client.log_artifacts.side_effect = error
+    mirror.log_model(Mock(), "model")
+    mirror.register_model("classification")
+    mirror.remote_client.create_model_version.assert_not_called()
+    assert not mirror._pending
+
+
+def test_model_is_registered_after_upload(mirror, monkeypatch):
+    monkeypatch.setattr("ds_covid.mlflow_utils.mlflow.keras.save_model", lambda *_: None)
+    mirror.log_model(Mock(), "model")
+    mirror.register_model("classification")
+    mirror.remote_client.create_model_version.assert_called_once()

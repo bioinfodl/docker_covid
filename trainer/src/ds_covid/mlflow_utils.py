@@ -14,22 +14,39 @@ import os
 import platform
 import tempfile
 import time
+from collections import deque
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
 
 import mlflow
+from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
 import tensorflow as tf
 
 
 _REMOTE_RUN_CREATION_ATTEMPTS = 3
 _REMOTE_RUN_CREATION_RETRY_DELAY_SECONDS = 1
+_REMOTE_RETRY_COOLDOWN_SECONDS = 60
+_REMOTE_FINAL_ATTEMPTS = 3
+_RETRYABLE_CLIENT_ERRORS = (408, 429)
+
+
+def _is_permanent(error: Exception) -> bool:
+    """Tell a refused request (4xx) from an outage worth retrying."""
+    if not isinstance(error, MlflowException):
+        return False
+    status = error.get_http_status_code()
+    return 400 <= status < 500 and status not in _RETRYABLE_CLIENT_ERRORS
 
 
 class DualMlflowRun:
-    """Keep the local MLflow run and optionally mirror it to DagsHub."""
+    """Keep the local MLflow run and optionally mirror it to DagsHub.
+
+    Remote writes go through an ordered queue: an outage delays them instead of
+    dropping them or disabling the mirror, and never stops the training.
+    """
 
     def __init__(self, experiment_name: str, run_name: str | None = None):
         self.experiment_name = experiment_name
@@ -37,6 +54,9 @@ class DualMlflowRun:
         self.remote_client = None
         self.remote_run_id = None
         self._remote_environment: dict[str, str] = {}
+        self._pending: deque = deque()
+        self._retry_at = 0.0
+        self._remote_model_logged = False
 
     def __enter__(self):
         self.local_run = mlflow.start_run(run_name=self.run_name)
@@ -45,10 +65,17 @@ class DualMlflowRun:
 
     def __exit__(self, exc_type, exc_value, traceback):
         if self.remote_client and self.remote_run_id:
-            self._remote_call(self.remote_client.set_terminated,
+            self._remote_call(
+                self.remote_client.set_terminated,
                 self.remote_run_id,
                 status="FAILED" if exc_type else "FINISHED",
             )
+            if not self._flush_with_retries():
+                print(
+                    f"[WARN] DagsHub injoignable : {len(self._pending)} écriture(s) non "
+                    "envoyée(s). Le run MLflow local est complet.",
+                    flush=True,
+                )
         mlflow.end_run(status="FAILED" if exc_type else "FINISHED")
         return False
 
@@ -180,20 +207,30 @@ class DualMlflowRun:
                     )
 
     def log_model(self, model, artifact_path: str):
-        if self.remote_client and self.remote_run_id:
-            with tempfile.TemporaryDirectory() as temp_dir:
-                model_dir = Path(temp_dir) / "model"
-                mlflow.keras.save_model(model, str(model_dir))
-                self._remote_call(
-                    self.remote_client.log_artifacts,
-                    self.remote_run_id,
-                    str(model_dir),
-                    artifact_path,
+        """Envoie le modèle vers DagsHub (le run local le reçoit par ailleurs)."""
+        if not self.remote_client or not self.remote_run_id:
+            return
+        with tempfile.TemporaryDirectory() as temp_dir:
+            model_dir = Path(temp_dir) / "model"
+            mlflow.keras.save_model(model, str(model_dir))
+
+            def upload():
+                """Seul un envoi réellement abouti autorise l'enregistrement du modèle."""
+                self.remote_client.log_artifacts(
+                    self.remote_run_id, str(model_dir), artifact_path
                 )
+                self._remote_model_logged = True
+
+            self._remote_call(upload)
+            # Le dossier temporaire disparaît ensuite : l'envoi doit aboutir ici.
+            self._flush_with_retries()
+            if not self._remote_model_logged:
+                self._pending = deque(w for w in self._pending if w[0] is not upload)
+                print("[WARN] Modèle non envoyé à DagsHub.", flush=True)
 
     def register_model(self, model_name: str, artifact_path: str = "model"):
         """Crée une version DagsHub du modèle miroir lorsqu'il est disponible."""
-        if not self.remote_client or not self.remote_run_id:
+        if not self._remote_model_logged:
             return None
         try:
             with self._remote_credentials():
@@ -211,16 +248,39 @@ class DualMlflowRun:
             return None
 
     def _remote_call(self, operation, *args, **kwargs):
-        if not self.remote_client or not self.remote_run_id:
-            return None
-        try:
-            with self._remote_credentials():
-                return operation(*args, **kwargs)
-        except Exception as error:  # noqa: BLE001
-            print(f"[WARN] Écriture DagsHub MLflow ignorée : {error}", flush=True)
-            self.remote_client = None
-            self.remote_run_id = None
-            return None
+        """Queue a remote write and send everything pending, unless in cooldown."""
+        self._pending.append((operation, args, kwargs))
+        if time.monotonic() >= self._retry_at:
+            self._flush()
+
+    def _flush(self) -> bool:
+        """Send pending writes in order; stop at the first outage. True if all sent."""
+        while self._pending:
+            operation, args, kwargs = self._pending[0]
+            try:
+                with self._remote_credentials():
+                    operation(*args, **kwargs)
+            except Exception as error:  # noqa: BLE001 - le miroir distant est optionnel
+                if not _is_permanent(error):
+                    self._retry_at = time.monotonic() + _REMOTE_RETRY_COOLDOWN_SECONDS
+                    print(
+                        f"[WARN] DagsHub injoignable ({type(error).__name__}), "
+                        f"{len(self._pending)} écriture(s) en attente",
+                        flush=True,
+                    )
+                    return False
+                print(f"[WARN] Écriture refusée par DagsHub, ignorée : {error}", flush=True)
+            self._pending.popleft()
+        return True
+
+    def _flush_with_retries(self) -> bool:
+        """Insist on sending everything: used when no later write will retry."""
+        for attempt in range(_REMOTE_FINAL_ATTEMPTS):
+            if self._flush():
+                return True
+            if attempt < _REMOTE_FINAL_ATTEMPTS - 1:
+                time.sleep(_REMOTE_RUN_CREATION_RETRY_DELAY_SECONDS * 5 * (attempt + 1))
+        return False
 
 
 def flatten_params(params: dict, parent_key: str = "") -> dict:
