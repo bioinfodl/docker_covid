@@ -42,8 +42,11 @@ stages:
 
   train:
     cmd: python trainer/scripts/train.py
+    # mlflow_utils.py volontairement absent (idem train_segmentation) : changer le suivi
+    # ne change pas le modèle et ne doit pas relancer des heures d'entraînement.
     deps:
       - trainer/scripts/train.py
+      - trainer/src/ds_covid/data.py
       - trainer/src/ds_covid/normalization.py
       - trainer/src/ds_covid/models.py
       - trainer/src/ds_covid/splitting.py
