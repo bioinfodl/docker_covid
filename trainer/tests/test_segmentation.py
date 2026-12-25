@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import tensorflow as tf
 from ds_covid.segmentation import (
+    build_unet,
     clean_mask,
     collect_pairs,
     combined_loss,
@@ -163,3 +164,20 @@ def test_load_pair_missing_mask_raises(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         load_pair(img_path, tmp_path / "missing.png", img_size=16)
+
+
+# ── build_unet ───────────────────────────────────────────────────────────────
+
+
+def test_every_decoder_relu_is_normalised():
+    """Sans normalisation, des couches entières du décodeur restaient à zéro."""
+    model, encoder = build_unet((64, 64, 1), encoder_weights=None)
+    encoder_layers = {layer.name for layer in encoder.layers}
+    decoder = [layer for layer in model.layers if layer.name not in encoder_layers]
+    relus = [layer for layer in decoder if isinstance(layer, tf.keras.layers.Activation)]
+
+    assert len(relus) == 8  # deux par étage
+    for relu in relus:
+        source = relu.input._keras_history.operation
+        assert isinstance(source, tf.keras.layers.BatchNormalization)
+    assert model.output_shape == (None, 64, 64, 1)

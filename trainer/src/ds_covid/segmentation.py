@@ -16,6 +16,17 @@ import tensorflow as tf
 from tensorflow.keras import Model, layers
 
 
+def _decoder_conv(x: tf.Tensor, filters: int) -> tf.Tensor:
+    """Convolution normalisée puis ReLU.
+
+    Sans normalisation, les activations du décodeur explosaient et une couche entière restait
+    à zéro : le mask ne dépendait plus que des textures locales.
+    """
+    x = layers.Conv2D(filters, 3, padding="same", use_bias=False)(x)
+    x = layers.BatchNormalization()(x)
+    return layers.Activation("relu")(x)
+
+
 def build_unet(
     input_shape: Tuple[int, int, int] = (256, 256, 1),
     encoder_weights: Optional[str] = "imagenet",
@@ -45,8 +56,8 @@ def build_unet(
     for skip in reversed(skips):
         x = layers.Conv2DTranspose(skip.shape[-1], 3, strides=2, padding="same")(x)
         x = layers.Concatenate()([x, skip])
-        x = layers.Conv2D(skip.shape[-1], 3, padding="same", activation="relu")(x)
-        x = layers.Conv2D(skip.shape[-1], 3, padding="same", activation="relu")(x)
+        x = _decoder_conv(x, skip.shape[-1])
+        x = _decoder_conv(x, skip.shape[-1])
 
     outputs = layers.Conv2DTranspose(1, 3, strides=2, padding="same", activation="sigmoid")(x)
     model = Model(inputs, outputs, name="lung_unet")
