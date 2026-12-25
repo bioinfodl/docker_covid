@@ -137,6 +137,9 @@ link_dataset
 restore_previous_session
 trap save_results EXIT
 dvc config --local cache.type hardlink,symlink  # no second copy of the arrays
+# DVC reads every image of the dataset to hash it. Inputs are slow to answer (46 minutes with
+# the default 8 threads) but do not use the CPU: read many at once.
+dvc config --local core.checksum_jobs 64
 
 status=0
 dvc repro || status=$?
