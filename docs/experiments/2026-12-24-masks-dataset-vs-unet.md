@@ -1,6 +1,6 @@
 # Masques du dataset ou masques du U-Net pour le classifieur ?
 
-**Statut : protocole écrit, résultats à venir (premier entraînement complet).**
+**Statut : mesuré le 25 décembre 2026, non concluant (U-Net défaillant). À refaire.**
 
 ## Question
 
@@ -30,8 +30,27 @@ l'entraînement : ils seraient meilleurs que ceux d'une nouvelle radio.
 
 ## Résultats
 
-À compléter à partir de `outputs/mask_comparison.json` : commit, date, durée, scores.
+Run Kaggle du 25 décembre 2026, commit `3408fc9`, 4 235 images de test.
+
+| | Masques du dataset | Masques du U-Net |
+|---|---|---|
+| Accuracy | 83,8 % | 62,2 % |
+| F1 macro | 0,816 | 0,543 |
+| Rappel COVID | 52,2 % | 46,4 % |
+| Rappel Normal | 92,6 % | 58,1 % |
+| Rappel Viral Pneumonia | 86,6 % | 19,7 % |
+| Rappel Lung Opacity | 87,0 % | 88,2 % |
+
+Écart d'accuracy : 21,5 points (McNemar : p < 10⁻¹⁶⁰). Aucun masque vide.
 
 ## Décision
 
-À compléter.
+Aucune : les deux modèles de ce run sont défaillants, la règle ne s'applique donc pas encore.
+
+- **U-Net** : Dice de 0,79 sur le test (0,86 après nettoyage). Dans le modèle enregistré, une
+  couche du décodeur (`conv2d_5`) a tous ses canaux à zéro : les étages profonds n'influencent
+  plus le masque. Le décodeur n'a pas de normalisation, et ses activations ont explosé.
+- **Classifieur** : arrêté à l'epoch 7, il garde les poids de la deuxième. La même
+  configuration, relancée le même jour, atteint 89,0 %.
+
+À refaire une fois les deux corrigés.
