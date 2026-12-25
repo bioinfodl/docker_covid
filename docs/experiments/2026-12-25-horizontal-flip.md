@@ -46,3 +46,5 @@ Selon la règle fixée, on retire le miroir : il ne gagne que pour une seed sur 
 Le résultat veut dire « pas d'effet visible », pas « le miroir est mauvais ». Le hasard pèse
 plus que le miroir : à seed et réglages identiques, l'entraînement principal du même run
 s'est arrêté à l'epoch 7 avec 83,8 % sur le test, contre 89,0 % ici.
+
+Appliqué au classifieur (`train.flip_horizontal: false`). Le U-Net, non testé, garde le miroir.

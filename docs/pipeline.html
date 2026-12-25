@@ -128,9 +128,9 @@ ol li{counter-increment:s;background:var(--field);border-radius:10px;padding:20p
 <div><label for="rot">Rotation <input id="rot" type="range" min="-15" max="15" step="1" value="9"><output id="rot-o"></output></label>
 <label for="zoom">Zoom <input id="zoom" type="range" min="0.9" max="1.1" step="0.01" value="0.93"><output id="zoom-o"></output></label>
 <label for="lum">Luminosité <input id="lum" type="range" min="0.8" max="1.2" step="0.01" value="1.1"><output id="lum-o"></output></label>
-<label class="ck" for="flip"><input id="flip" type="checkbox"> Miroir horizontal (une fois sur deux)</label>
+<label class="ck" for="flip"><input id="flip" type="checkbox"> Miroir horizontal (U-Net seulement, une fois sur deux)</label>
 <button id="rnd">Tirer au hasard</button><button id="zero" class="alt">Image d'origine</button></div></div>
-<div class="two" style="margin-top:28px"><p><b>Classifieur :</b> quatre passages de chaque image par epoch, après le recadrage. Le zoom reste donc visible et imite les imprécisions du masque prédit par le U-Net.</p>
+<div class="two" style="margin-top:28px"><p><b>Classifieur :</b> quatre passages de chaque image par epoch, après le recadrage, sans miroir. Le zoom reste donc visible et imite les imprécisions du masque prédit par le U-Net.</p>
 <p><b>U-Net :</b> un passage par epoch, sur la radio entière. Le masque subit la même rotation, le même zoom et le même miroir, mais pas la luminosité.</p></div>
 <p>La validation et le test ne sont jamais transformés. Avec <code>variants_per_image: 0</code>, l'étape <code>augment</code> n'écrit plus de variantes : malgré son nom, elle ne fait que séparer les images.</p>
 <p class="src"><code>ds_covid/augmentation.py</code>, <code>ds_covid/data.py</code></p></section>
@@ -145,11 +145,11 @@ ol li{counter-increment:s;background:var(--field);border-radius:10px;padding:20p
 <li>Un seul GPU.</li></ul></div>
 <div><h3>Quand il s'arrête</h3><ul>
 <li>30 epochs au maximum.</li><li>Pas divisé par deux après 3 epochs sans progrès en validation.</li>
-<li>Arrêt après 5 epochs sans progrès, en gardant les poids de la meilleure epoch.</li></ul>
+<li>Arrêt après 10 epochs sans progrès, en gardant les poids de la meilleure epoch.</li></ul>
 <p class="src"><code>trainer/scripts/train.py</code>, <code>ds_covid/models.py</code></p></div></div></section>
 
 <section class="band field" id="unet"><h2>Le U-Net : réutiliser un réseau qui sait déjà voir</h2>
-<p>L'encodeur MobileNetV2, déjà entraîné sur ImageNet, résume la radio jusqu'à 8 × 8. Le décodeur reconstruit un masque à la taille d'origine. À chaque étage, il reçoit aussi les détails vus à l'aller, sans quoi le contour serait flou. Le tout compte 15,6 millions de paramètres.</p>
+<p>L'encodeur MobileNetV2, déjà entraîné sur ImageNet, résume la radio jusqu'à 8 × 8. Le décodeur reconstruit un masque à la taille d'origine. À chaque étage, il reçoit aussi les détails vus à l'aller, sans quoi le contour serait flou. Chaque convolution du décodeur est normalisée, pour éviter que des couches s'éteignent. Le tout compte 15,6 millions de paramètres.</p>
 <figure><div class="scroll"><svg viewBox="0 0 1000 330" role="img" aria-label="L'encodeur descend de 256 à 8, le décodeur remonte à 256, quatre connexions relient les étages de même taille" font-family="Barlow,sans-serif" font-size="14" fill="currentColor" id="u"></svg></div>
 <figcaption class="src">Côté de l'image à chaque étage. Source : <code>ds_covid/segmentation.py</code>.</figcaption></figure>
 <table class="stack" style="margin-top:24px"><thead><tr><th></th><th>Phase 1 : décodeur seul</th><th>Phase 2 : réseau entier</th></tr></thead><tbody>
@@ -170,12 +170,12 @@ ol li{counter-increment:s;background:var(--field);border-radius:10px;padding:20p
 <h3 class="sub">Résultats sur le test</h3>
 <div class="kpis">
 <div><p class="big">89,4 %</p><p><b>Classifieur, méthode actuelle</b><br>Moyenne de trois entraînements, de 88,8 à 90,3 %. L'ancienne méthode, à variantes figées, avait donné 90,1 %.</p></div>
-<div class="bad"><p class="big">83,8 %</p><p><b>Classifieur du dernier run</b><br>Mêmes réglages, mais arrêté trop tôt, à l'epoch 7. Il ne reconnaît que 52 % des COVID.</p></div>
-<div class="bad"><p class="big">0,79</p><p><b>Dice du U-Net</b> (0,86 après nettoyage)<br>Insuffisant : une couche du décodeur s'est éteinte pendant l'entraînement.</p></div>
+<div class="bad"><p class="big">83,8 %</p><p><b>Classifieur du dernier run</b><br>Mêmes réglages, mais arrêté trop tôt, à l'epoch 7. La patience a été doublée depuis. Il ne reconnaît que 52 % des COVID.</p></div>
+<div class="bad"><p class="big">0,79</p><p><b>Dice du U-Net</b> (0,86 après nettoyage)<br>Insuffisant : une couche du décodeur s'est éteinte pendant l'entraînement. Le décodeur est normalisé depuis.</p></div>
 <div class="bad"><p class="big">62,2 %</p><p><b>Classifieur avec les masques du U-Net</b><br>Soit 21,5 points de moins qu'avec ceux du dataset. À remesurer avec un U-Net corrigé.</p></div></div>
 <p class="src">Run Kaggle du 25 décembre 2026, commit <code>3408fc9</code>. Ces deux modèles ne sont pas à déployer.</p>
 <h3 class="sub">Le miroir horizontal est-il utile ?</h3>
-<p>Il place le cœur du mauvais côté. Six entraînements, avec et sans miroir pour trois seeds, ne montrent <b>pas d'effet visible</b> : 89,4 % avec, 89,3 % sans, en validation. Il ne gagne que pour une seed sur trois ; la règle fixée d'avance est donc de le retirer.</p>
+<p>Il place le cœur du mauvais côté. Six entraînements, avec et sans miroir pour trois seeds, ne montrent <b>pas d'effet visible</b> : 89,4 % avec, 89,3 % sans, en validation. Il ne gagne que pour une seed sur trois ; selon la règle fixée d'avance, il a été retiré du classifieur.</p>
 <p class="src"><code>trainer/scripts/compare_flip.py</code>, <code>docs/experiments/</code></p></section>
 
 <section class="band field" id="execution"><h2>Un entraînement long s'arrête proprement et reprend</h2>
@@ -183,7 +183,7 @@ ol li{counter-increment:s;background:var(--field);border-radius:10px;padding:20p
 <p>Le script vise 12 h de session et garde 45 minutes de marge. Si l'epoch suivante risque de dépasser, il s'arrête et copie ses résultats. Une session coupée brutalement, elle, perd ce qui n'a pas été copié.</p></div>
 <div><h3>Reprise</h3><p>Après chaque epoch, le programme sauvegarde les poids, l'optimiseur et l'état des arrêts automatiques. Il refuse la sauvegarde si les données, le code ou les réglages ont changé.</p></div>
 <div><h3>Suivi</h3><p>MLflow enregistre réglages, courbes et modèles. Une copie part vers DagsHub si les identifiants sont présents ; une panne de DagsHub n'arrête pas l'entraînement.</p></div>
-<div><h3>Garde-fou du U-Net</h3><p>Sous un Dice de 0,5 en validation, le modèle n'entre pas dans le registre MLflow. Ce seuil est provisoire. Le classifieur n'a pas de garde-fou équivalent.</p></div></div>
+<div><h3>Garde-fou du U-Net</h3><p>Sous un Dice de 0,9 en validation, le modèle n'entre pas dans le registre MLflow. Le classifieur n'a pas de garde-fou équivalent.</p></div></div>
 <p class="src"><code>ds_covid/checkpointing.py</code>, <code>ds_covid/mlflow_utils.py</code></p></section>
 
 <section class="band" id="api"><h2>Dans l'API, le même traitement avec un masque prédit</h2>
