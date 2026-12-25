@@ -8,7 +8,7 @@ augment:
   rotation_range: 15             # degrés, +/-
   zoom_range: [0.9, 1.1]
   brightness_range: [0.8, 1.2]
-  flip_horizontal: true
+  flip_horizontal: true         # U-Net ; le classifieur a son propre réglage (train.flip_horizontal)
   random_seed: 42                # seed des transformations d'augmentation (indépendant du split ci-dessus)
 
 preprocess:
@@ -31,7 +31,9 @@ preprocess:
 
 train:
   views_per_epoch: 4      # passages de chaque image par epoch, chacun transformé différemment
-  epochs: 30              # EarlyStopping arrête avant si val_loss stagne (patience: 5)
+  flip_horizontal: false  # sans effet mesuré (docs/experiments/2026-12-25-horizontal-flip.md)
+  epochs: 30              # EarlyStopping arrête avant si val_loss stagne
+  early_stopping_patience: 10  # val_loss varie beaucoup d'une epoch à l'autre : 5 arrêtait trop tôt
   batch_size: 32
   learning_rate: 0.001
   val_split: 0.15          # part des images D'ORIGINE du train réservée à la validation (leurs variantes sont écartées)
@@ -54,12 +56,12 @@ segmentation:
                                     # seul op lors du unfreeze complet de l'encoder MobileNetV2
   clean_mask_components: 2         # post-traitement : nombre de composantes connexes à garder
   clean_mask_closing_kernel: 15    # taille du noyau de fermeture morphologique
-  min_val_dice: 0.5                # seuil minimum de val_dice sous lequel le modèle n'est PAS
+  min_val_dice: 0.9                # seuil minimum de val_dice sous lequel le modèle n'est PAS
                                     # enregistré dans le MLflow Model Registry (reste artefact du
-                                    # run uniquement) — valeur provisoire, à recalibrer par Steven
-                                    # une fois de vraies métriques d'entraînement disponibles
-                                    # (TODO.md #12 ; comparaison à un modèle "Production" existant
-                                    # volontairement hors scope, cf. CHANTIER_INFRA_SERVICES.md #4)
+                                    # run uniquement). 0.5 laissait passer un U-Net défaillant à
+                                    # 0.78 (docs/experiments/2026-12-24-masks-dataset-vs-unet.md)
+                                    # (comparaison à un modèle "Production" existant volontairement
+                                    # hors scope, cf. CHANTIER_INFRA_SERVICES.md #4)
 
 mlflow:
   experiment_name: classification

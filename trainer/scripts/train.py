@@ -91,6 +91,8 @@ def main() -> None:
     idx_train, idx_val = split_by_source(ids, tp["val_split"], prep["random_seed"])
     print(f"[INFO] Train={len(idx_train)}  Val={len(idx_val)}", flush=True)
 
+    augment_params = p["augment"] | {"flip_horizontal": tp["flip_horizontal"]}
+
     class_weights = compute_class_weight(
         "balanced", classes=np.unique(y_train[idx_train]), y=y_train[idx_train]
     )
@@ -107,7 +109,7 @@ def main() -> None:
         # Chaque image passe plusieurs fois par epoch, transformée différemment à chaque fois
         indices=np.tile(idx_train, tp["views_per_epoch"]), class_weight=class_weight_dict,
         x_transform=to_classifier_input,
-        augment=make_batch_augmenter(p["augment"], with_masks=False),
+        augment=make_batch_augmenter(augment_params, with_masks=False),
     )
     val_seq = MemmapSequence(
         X_train, y_train, batch_size=tp["batch_size"], shuffle=False, indices=idx_val,
@@ -143,7 +145,9 @@ def main() -> None:
         )
 
         callbacks = [
-            tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=5, restore_best_weights=True),
+            tf.keras.callbacks.EarlyStopping(
+                monitor="val_loss", patience=tp["early_stopping_patience"], restore_best_weights=True
+            ),
             tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=3, min_lr=1e-6),
             TqdmCallback(verbose=2),  # 1 barre epoch/epoch (temps écoulé/restant), pas de reset par batch
             MlflowEpochLogger(mirror=tracking),  # métriques loguées dans les deux MLflow

@@ -44,7 +44,8 @@ def run_name(flip: bool, seed: int) -> str:
 def build_params(params: dict, flip: bool, seed: int) -> dict:
     """Change only the flip and the seeds. The test set, already written, stays the same."""
     return params | {
-        "augment": params["augment"] | {"flip_horizontal": flip, "random_seed": seed},
+        "train": params["train"] | {"flip_horizontal": flip},
+        "augment": params["augment"] | {"random_seed": seed},
         "preprocess": params["preprocess"] | {"random_seed": seed},
     }
 

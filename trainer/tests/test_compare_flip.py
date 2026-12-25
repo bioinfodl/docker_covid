@@ -12,9 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import compare_flip  # noqa: E402
 
 PARAMS = {
-    "augment": {"flip_horizontal": True, "random_seed": 42, "rotation_range": 15},
+    "augment": {"random_seed": 42, "rotation_range": 15},
     "preprocess": {"random_seed": 42, "test_split": 0.2},
-    "train": {"epochs": 30},
+    "train": {"epochs": 30, "flip_horizontal": False},
 }
 
 
@@ -28,7 +28,7 @@ def trainings(monkeypatch, tmp_path):
             return subprocess.CompletedProcess(command, 0, stdout="GPU 0: T4\nGPU 1: T4\n")
         calls.append(env)
         params = yaml.safe_load(open(env["DS_COVID_PARAMS_FILE"], encoding="utf-8"))
-        accuracy = 0.9 if params["augment"]["flip_horizontal"] else 0.8
+        accuracy = 0.9 if params["train"]["flip_horizontal"] else 0.8
         name, content = ("metrics.json", {"val_accuracy": accuracy, "epochs": 3})
         if command[1].endswith("evaluate.py"):
             name = "evaluation_report.json"
@@ -49,10 +49,10 @@ def trainings(monkeypatch, tmp_path):
 
 
 def test_only_the_flip_and_the_seeds_change():
-    changed = compare_flip.build_params(PARAMS, flip=False, seed=43)
-    assert changed["augment"] == {"flip_horizontal": False, "random_seed": 43, "rotation_range": 15}
+    changed = compare_flip.build_params(PARAMS, flip=True, seed=43)
+    assert changed["augment"] == {"random_seed": 43, "rotation_range": 15}
     assert changed["preprocess"] == {"random_seed": 43, "test_split": 0.2}
-    assert changed["train"] == PARAMS["train"]
+    assert changed["train"] == {"epochs": 30, "flip_horizontal": True}
 
 
 def test_reports_the_gain_and_does_not_repeat_finished_runs(trainings, tmp_path):
