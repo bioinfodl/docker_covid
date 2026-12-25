@@ -45,9 +45,8 @@ def _repro(workspace: Path, target: str, **extra_env: str) -> subprocess.Complet
 def _small_params() -> dict:
     """Keep the real pipeline options, only smaller."""
     params = yaml.safe_load((REPO_ROOT / "params.yaml").read_text(encoding="utf-8"))
-    params["augment"]["variants_per_image"] = 1
     params["preprocess"] |= {"img_size": [64, 64]}
-    params["train"] |= {"epochs": 2, "batch_size": 16}
+    params["train"] |= {"epochs": 2, "batch_size": 16, "views_per_epoch": 2}
     params["segmentation"] |= {
         "encoder_weights": None, "freeze_epochs": 2, "fine_tune_epochs": 2, "min_val_dice": 0.0,
     }
@@ -140,7 +139,7 @@ def test_datasets_are_complete_and_uint8(pipeline, target, folder):
     data = pipeline[target][0] / "data" / folder
     x_train = np.load(data / "X_train.npy", mmap_mode="r")
     assert x_train.dtype == np.uint8
-    assert x_train.shape == (4 * 16 * 2, 64, 64, 1)  # 80% train, original + 1 variant
+    assert x_train.shape == (4 * 16, 64, 64, 1)  # 80% train, originals only
     assert len(np.load(data / "X_test.npy", mmap_mode="r")) == 4 * 4
     assert len(np.load(data / "ids_train.npy")) == len(x_train)
 

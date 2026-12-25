@@ -7,7 +7,7 @@ identiquement à l'image et à son mask pour garder l'alignement pixel-à-pixel
 n'affecte que l'image.
 """
 
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -88,3 +88,33 @@ def augment_pair(
         img_aug = _adjust_brightness(img_aug, factor)
 
     return img_aug, mask_aug
+
+
+def make_batch_augmenter(
+    params: dict, with_masks: bool
+) -> Callable[[np.ndarray, np.ndarray], Tuple[np.ndarray, np.ndarray]]:
+    """Build the function that transforms each training batch differently at every epoch.
+
+    `params` is the `augment` block of params.yaml. Batches are uint8 (N, H, W, 1). With
+    masks, y follows the geometry of the images; otherwise it holds labels, left as is.
+    """
+    rng = np.random.default_rng(params["random_seed"])
+    options = {
+        "rotation_range": params["rotation_range"],
+        "zoom_range": tuple(params["zoom_range"]),
+        "brightness_range": tuple(params["brightness_range"]),
+        "flip_horizontal": params["flip_horizontal"],
+    }
+
+    def augment(images: np.ndarray, targets: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        masks = targets[..., 0] if with_masks else [None] * len(images)
+        pairs = [
+            augment_pair(image, mask, rng, **options)
+            for image, mask in zip(images[..., 0], masks, strict=True)
+        ]
+        new_images = np.stack([image for image, _ in pairs])[..., None]
+        if not with_masks:
+            return new_images, targets
+        return new_images, np.stack([mask for _, mask in pairs])[..., None]
+
+    return augment

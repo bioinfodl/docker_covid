@@ -46,6 +46,7 @@ stages:
     # ne change pas le modèle et ne doit pas relancer des heures d'entraînement.
     deps:
       - trainer/scripts/train.py
+      - trainer/src/ds_covid/augmentation.py
       - trainer/src/ds_covid/data.py
       - trainer/src/ds_covid/normalization.py
       - trainer/src/ds_covid/models.py
@@ -56,6 +57,7 @@ stages:
     params:
       - params.yaml:
           - train
+          - augment
           - mlflow
           - preprocess.img_size
           - preprocess.random_seed
@@ -106,6 +108,7 @@ stages:
     deps:
       - trainer/scripts/train_segmentation.py
       - trainer/src/ds_covid/devices.py
+      - trainer/src/ds_covid/augmentation.py
       - trainer/src/ds_covid/normalization.py
       - trainer/src/ds_covid/segmentation.py
       - trainer/src/ds_covid/data.py
@@ -116,6 +119,7 @@ stages:
     params:
       - params.yaml:
           - segmentation
+          - augment
           - mlflow
           - preprocess.img_size
           - preprocess.random_seed

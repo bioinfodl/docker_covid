@@ -27,6 +27,7 @@ sys.path.insert(0, str(TRAINER_ROOT / "src"))
 # en conteneur, où docker-compose fixe MLFLOW_TRACKING_URI directement).
 load_dotenv(REPO_ROOT / ".env")
 
+from ds_covid.augmentation import make_batch_augmenter  # noqa: E402
 from ds_covid.checkpointing import (  # noqa: E402
     CheckpointStore,
     compute_fingerprint,
@@ -59,7 +60,7 @@ SOURCE_DIR = TRAINER_ROOT / "src" / "ds_covid"
 CHECKPOINT_INPUTS = [
     PROCESSED / "X_train.npy", PROCESSED / "y_train.npy", PROCESSED / "ids_train.npy",
     Path(__file__), SOURCE_DIR / "models.py", SOURCE_DIR / "data.py",
-    SOURCE_DIR / "normalization.py", SOURCE_DIR / "splitting.py",
+    SOURCE_DIR / "normalization.py", SOURCE_DIR / "splitting.py", SOURCE_DIR / "augmentation.py",
 ]
 
 
@@ -103,7 +104,10 @@ def main() -> None:
     # par EarlyStopping/ReduceLROnPlateau).
     train_seq = MemmapSequence(
         X_train, y_train, batch_size=tp["batch_size"], shuffle=True,
-        indices=idx_train, class_weight=class_weight_dict, x_transform=to_classifier_input,
+        # Chaque image passe plusieurs fois par epoch, transformée différemment à chaque fois
+        indices=np.tile(idx_train, tp["views_per_epoch"]), class_weight=class_weight_dict,
+        x_transform=to_classifier_input,
+        augment=make_batch_augmenter(p["augment"], with_masks=False),
     )
     val_seq = MemmapSequence(
         X_train, y_train, batch_size=tp["batch_size"], shuffle=False, indices=idx_val,
@@ -112,7 +116,9 @@ def main() -> None:
 
     store = CheckpointStore(
         CHECKPOINTS_DIR / "classification",
-        compute_fingerprint({"train": tp, "seed": prep["random_seed"]}, CHECKPOINT_INPUTS),
+        compute_fingerprint(
+            {"train": tp, "augment": p["augment"], "seed": prep["random_seed"]}, CHECKPOINT_INPUTS
+        ),
     )
 
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI", mlp["tracking_uri"])

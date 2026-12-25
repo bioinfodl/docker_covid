@@ -18,7 +18,8 @@ class MemmapSequence(tf.keras.utils.Sequence):
     pour des masks (H, W, 1) (segmentation).
 
     `x_transform`/`y_transform` convertissent chaque batch au chargement (données stockées
-    en uint8, cf. ds_covid.normalization)."""
+    en uint8, cf. ds_covid.normalization). `augment` transforme avant cela le couple (X, y)
+    brut, à chaque lecture (cf. ds_covid.augmentation.make_batch_augmenter)."""
 
     def __init__(
         self,
@@ -30,6 +31,7 @@ class MemmapSequence(tf.keras.utils.Sequence):
         class_weight: Optional[dict] = None,
         x_transform: Optional[Callable[[np.ndarray], np.ndarray]] = None,
         y_transform: Optional[Callable[[np.ndarray], np.ndarray]] = None,
+        augment: Optional[Callable[[np.ndarray, np.ndarray], tuple]] = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -41,6 +43,7 @@ class MemmapSequence(tf.keras.utils.Sequence):
         self.class_weight = class_weight
         self.x_transform = x_transform
         self.y_transform = y_transform
+        self.augment = augment
         self.on_epoch_end()
 
     def __len__(self) -> int:
@@ -49,6 +52,8 @@ class MemmapSequence(tf.keras.utils.Sequence):
     def __getitem__(self, idx: int):
         batch_idx = np.sort(self.indices[idx * self.batch_size : (idx + 1) * self.batch_size])
         X_batch, y_batch = self.X[batch_idx], self.y[batch_idx]
+        if self.augment is not None:
+            X_batch, y_batch = self.augment(X_batch, y_batch)
         if self.x_transform is not None:
             X_batch = self.x_transform(X_batch)
         if self.y_transform is not None:

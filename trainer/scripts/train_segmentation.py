@@ -27,6 +27,7 @@ sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
 load_dotenv(REPO_ROOT / ".env")
 
+from ds_covid.augmentation import make_batch_augmenter  # noqa: E402
 from ds_covid.checkpointing import (  # noqa: E402
     CheckpointStore,
     compute_fingerprint,
@@ -71,6 +72,7 @@ CHECKPOINT_INPUTS = [
     PROCESSED / "X_train.npy", PROCESSED / "M_train.npy", PROCESSED / "ids_train.npy",
     Path(__file__), SOURCE_DIR / "segmentation.py", SOURCE_DIR / "data.py",
     SOURCE_DIR / "normalization.py", SOURCE_DIR / "splitting.py", SOURCE_DIR / "devices.py",
+    SOURCE_DIR / "augmentation.py",
 ]
 
 
@@ -103,21 +105,24 @@ def main() -> None:
     replicas = strategy.num_replicas_in_sync
     print(f"[INFO] GPU utilisés en parallèle : {replicas}", flush=True)
 
-    def make_sequence(indices: np.ndarray, gpu_batch_size: int, shuffle: bool) -> MemmapSequence:
-        """Sert les paires image/mask de `indices`, normalisées au chargement.
+    augment = make_batch_augmenter(p["augment"], with_masks=True)
+
+    def make_sequence(indices: np.ndarray, gpu_batch_size: int, train: bool) -> MemmapSequence:
+        """Sert les paires image/mask de `indices` ; mélange et augmente celles du train.
 
         Chaque GPU reçoit `gpu_batch_size` images : même mémoire et mêmes statistiques de
         BatchNorm quel que soit le nombre de GPU.
         """
         batch_size = gpu_batch_size * replicas
         return MemmapSequence(
-            X_train, M_train, batch_size=batch_size, shuffle=shuffle,
+            X_train, M_train, batch_size=batch_size, shuffle=train,
+            augment=augment if train else None,
             indices=drop_unshareable_samples(indices, batch_size, replicas),
             x_transform=to_unet_input, y_transform=to_mask_target,
         )
 
-    train_seq = make_sequence(idx_train, sp["batch_size"], shuffle=True)
-    val_seq   = make_sequence(idx_val, sp["batch_size"], shuffle=False)
+    train_seq = make_sequence(idx_train, sp["batch_size"], train=True)
+    val_seq   = make_sequence(idx_val, sp["batch_size"], train=False)
 
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI", mlp["tracking_uri"])
     mlflow.set_tracking_uri(tracking_uri)
@@ -127,7 +132,10 @@ def main() -> None:
     model_path = MODELS_DIR / "segmentation.keras"
     store = CheckpointStore(
         CHECKPOINTS_DIR / "segmentation",
-        compute_fingerprint({"segmentation": sp, "seed": prep["random_seed"]}, CHECKPOINT_INPUTS),
+        compute_fingerprint(
+            {"segmentation": sp, "augment": p["augment"], "seed": prep["random_seed"]},
+            CHECKPOINT_INPUTS,
+        ),
     )
     # Hors de data/models : DVC y supprime segmentation.keras avant de relancer le stage,
     # ce qui ferait perdre le meilleur modèle au moment d'une reprise.
@@ -197,8 +205,8 @@ def main() -> None:
 
         # Fine-tuner tout l'encoder demande de stocker les gradients/activations de tout le
         # réseau : ça peut faire déborder la mémoire GPU au même batch size qu'en phase 1.
-        train_seq_ft = make_sequence(idx_train, sp["fine_tune_batch_size"], shuffle=True)
-        val_seq_ft   = make_sequence(idx_val, sp["fine_tune_batch_size"], shuffle=False)
+        train_seq_ft = make_sequence(idx_train, sp["fine_tune_batch_size"], train=True)
+        val_seq_ft   = make_sequence(idx_val, sp["fine_tune_batch_size"], train=False)
 
         fine_tune_epochs_run = fit_resumable(
             model, train_seq_ft, val_seq_ft, sp["fine_tune_epochs"],

@@ -2,7 +2,9 @@ augment:
   # Split train/test fait ici, sur les images brutes, AVANT augmentation — seul le
   # train est augmenté (cf. preprocess.test_split/random_seed ci-dessous, utilisés
   # par augment.py pour ce split). Le test ne contient que des originaux non augmentés.
-  variants_per_image: 3          # + 1 original = x4 sur le TRAIN uniquement (~17k -> ~68k train, ~4k test)
+  # Les transformations ci-dessous sont tirées à la volée pendant l'entraînement (classifieur et
+  # U-Net) : le modèle ne revoit jamais deux fois la même variante.
+  variants_per_image: 0          # variantes figées écrites sur disque en plus, inutiles depuis
   rotation_range: 15             # degrés, +/-
   zoom_range: [0.9, 1.1]
   brightness_range: [0.8, 1.2]
@@ -28,6 +30,7 @@ preprocess:
     Lung_Opacity: 3
 
 train:
+  views_per_epoch: 4      # passages de chaque image par epoch, chacun transformé différemment
   epochs: 30              # EarlyStopping arrête avant si val_loss stagne (patience: 5)
   batch_size: 32
   learning_rate: 0.001
