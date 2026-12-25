@@ -145,4 +145,7 @@ if [ "$status" -ne 0 ]; then
     echo "[WARN] Pipeline incomplet (code $status). Si l'entraînement a été arrêté par la limite"
     echo "       de temps, joindre la sortie de ce notebook en entrée et relancer."
 fi
+if [ "$status" -eq 0 ] && [ "${COMPARE_FLIP:-0}" = 1 ]; then
+    python trainer/scripts/compare_flip.py || status=$?
+fi
 exit "$status"
