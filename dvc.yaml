@@ -105,6 +105,7 @@ stages:
     cmd: python trainer/scripts/train_segmentation.py
     deps:
       - trainer/scripts/train_segmentation.py
+      - trainer/src/ds_covid/devices.py
       - trainer/src/ds_covid/normalization.py
       - trainer/src/ds_covid/segmentation.py
       - trainer/src/ds_covid/data.py

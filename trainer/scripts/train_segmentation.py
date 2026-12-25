@@ -33,6 +33,10 @@ from ds_covid.checkpointing import (  # noqa: E402
     fit_resumable,
 )
 from ds_covid.data import MemmapSequence  # noqa: E402
+from ds_covid.devices import (  # noqa: E402
+    create_strategy,
+    drop_unshareable_samples,
+)
 from ds_covid.mlflow_utils import (  # noqa: E402
     DualMlflowRun,
     MlflowEpochLogger,
@@ -66,7 +70,7 @@ SOURCE_DIR = TRAINER_ROOT / "src" / "ds_covid"
 CHECKPOINT_INPUTS = [
     PROCESSED / "X_train.npy", PROCESSED / "M_train.npy", PROCESSED / "ids_train.npy",
     Path(__file__), SOURCE_DIR / "segmentation.py", SOURCE_DIR / "data.py",
-    SOURCE_DIR / "normalization.py", SOURCE_DIR / "splitting.py",
+    SOURCE_DIR / "normalization.py", SOURCE_DIR / "splitting.py", SOURCE_DIR / "devices.py",
 ]
 
 
@@ -95,10 +99,20 @@ def main() -> None:
     idx_train, idx_val = split_by_source(ids, sp["val_split"], prep["random_seed"])
     print(f"[INFO] Train={len(idx_train)}  Val={len(idx_val)}", flush=True)
 
-    def make_sequence(indices: np.ndarray, batch_size: int, shuffle: bool) -> MemmapSequence:
-        """Sert les paires image/mask de `indices`, normalisées au chargement."""
+    strategy = create_strategy()
+    replicas = strategy.num_replicas_in_sync
+    print(f"[INFO] GPU utilisés en parallèle : {replicas}", flush=True)
+
+    def make_sequence(indices: np.ndarray, gpu_batch_size: int, shuffle: bool) -> MemmapSequence:
+        """Sert les paires image/mask de `indices`, normalisées au chargement.
+
+        Chaque GPU reçoit `gpu_batch_size` images : même mémoire et mêmes statistiques de
+        BatchNorm quel que soit le nombre de GPU.
+        """
+        batch_size = gpu_batch_size * replicas
         return MemmapSequence(
-            X_train, M_train, batch_size=batch_size, shuffle=shuffle, indices=indices,
+            X_train, M_train, batch_size=batch_size, shuffle=shuffle,
+            indices=drop_unshareable_samples(indices, batch_size, replicas),
             x_transform=to_unet_input, y_transform=to_mask_target,
         )
 
@@ -120,13 +134,14 @@ def main() -> None:
     best_path = store.directory / "best.keras"
 
     with DualMlflowRun(mlp["segmentation_experiment_name"]) as tracking:
-        tracking.log_params(flatten_params(p))
+        tracking.log_params(flatten_params(p) | {"segmentation.gpus": replicas})
         tracking.log_tags(
             collect_run_tags(PARAMS_FILE, p, mlp["segmentation_model_name"])
         )
         tracking.log_config_artifact(PARAMS_FILE)
 
-        model, encoder = build_unet((img_h, img_w, 1), encoder_weights=sp["encoder_weights"])
+        with strategy.scope():
+            model, encoder = build_unet((img_h, img_w, 1), encoder_weights=sp["encoder_weights"])
 
         # Une seule instance de ModelCheckpoint, réutilisée entre les 2 phases : Keras
         # conserve son état `.best` d'une instance à l'autre, donc la phase 2 sait ne pas
@@ -142,10 +157,11 @@ def main() -> None:
             for layer in encoder.layers:
                 layer.trainable = False
 
-            model.compile(
-                optimizer=tf.keras.optimizers.Adam(sp["freeze_lr"]),
-                loss=combined_loss, metrics=[dice_coef, iou_metric],
-            )
+            with strategy.scope():
+                model.compile(
+                    optimizer=tf.keras.optimizers.Adam(sp["freeze_lr"]),
+                    loss=combined_loss, metrics=[dice_coef, iou_metric],
+                )
             print(f"--- Phase 1/2 : decoder seul (encoder gelé), jusqu'à {sp['freeze_epochs']} epochs ---", flush=True)
 
             freeze_epochs_run = fit_resumable(
@@ -172,10 +188,11 @@ def main() -> None:
         # vs freeze_lr) : l'objectif est d'affiner les features ImageNet à la marge, pas de
         # les réapprendre — un LR aussi haut qu'en phase 1 les détruirait (effondrement du
         # val_dice observé en pratique en fine-tunant tout d'un coup à un LR élevé).
-        model.compile(
-            optimizer=tf.keras.optimizers.Adam(sp["fine_tune_lr"]),
-            loss=combined_loss, metrics=[dice_coef, iou_metric],
-        )
+        with strategy.scope():
+            model.compile(
+                optimizer=tf.keras.optimizers.Adam(sp["fine_tune_lr"]),
+                loss=combined_loss, metrics=[dice_coef, iou_metric],
+            )
         print(f"--- Phase 2/2 : fine-tuning complet, jusqu'à {sp['fine_tune_epochs']} epochs ---", flush=True)
 
         # Fine-tuner tout l'encoder demande de stocker les gradients/activations de tout le
