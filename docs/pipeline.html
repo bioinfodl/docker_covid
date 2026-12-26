@@ -97,9 +97,9 @@ ol{counter-reset:s;list-style:none;padding:0!important;margin:26px 0;display:gri
 <p class="lead">Mesures sur 4 235 radios de test, jamais vues pendant l'entraînement.</p>
 <div class="kpis">
 <div><p class="big">89,0 %</p><p><b>Bonnes réponses du classifieur, en moyenne</b>Six entraînements, de 86,3 à 90,3 %.</p></div>
-<div><p class="big">83,8 %</p><p><b>Le classifieur enregistré</b>Mêmes réglages, mais arrêté trop tôt.</p></div>
+<div><p class="big">83,8 %</p><p><b>Le classifieur enregistré, avec les masques du dataset</b>Mêmes réglages, mais arrêté trop tôt.</p></div>
 <div><p class="big">0,86</p><p><b>Dice du U-Net, masque nettoyé</b>0,79 avant nettoyage. 1 serait un recouvrement parfait.</p></div>
-<div><p class="big">62,2 %</p><p><b>Le même classifieur avec les masques du U-Net</b>Le cas réel de l'API : 21,5 points de moins.</p></div></div>
+<div><p class="big">62,2 %</p><p><b>Ce même classifieur, avec les masques du U-Net</b>Le cas réel de l'API : 21,5 points de moins.</p></div></div>
 <p class="src" style="margin:0 auto">Run Kaggle du 25 décembre 2026, commit <code>3408fc9</code>. Un run corrigé (commit <code>9c8d146</code>) est en cours au 26 décembre ; aucun de ses scores ne figure ici.</p></section>
 
 <section class="band film"><h2>Le U-Net trouve les poumons, mais déforme leur contour</h2>
@@ -108,10 +108,14 @@ ol{counter-reset:s;list-style:none;padding:0!important;margin:26px 0;display:gri
 <div class="four" id="masks"></div>
 <p class="src" style="margin-top:20px;color:#a6abae">Sur tout le test : Dice 0,786 et IoU 0,703 pour le masque brut, 0,857 et 0,749 après nettoyage (deux plus grandes zones gardées, petits trous bouchés). Étape <code>evaluate_segmentation</code>.</p></section>
 
-<section class="band"><h2>Avec ces masques, la pneumonie virale n'est presque plus reconnue</h2>
-<p>Le classifieur est entraîné avec les masques du dataset, mais l'API n'a que ceux du U-Net. L'étape <code>compare_masks</code> l'évalue avec les deux, sur les mêmes radios. Le rappel est la part des radios d'une classe qui sont bien reconnues.</p>
-<figure style="margin-top:24px"><h3>Rappel par classe</h3><div class="key"><span style="--c:var(--ds)">Masques du dataset</span><span style="--c:var(--un)">Masques du U-Net</span></div><div class="rec" id="rec"></div>
-<figcaption class="src" style="margin-top:16px">Le classifieur donne une autre réponse pour 1 333 radios sur 4 235. L'écart global de 21,5 points ne s'explique pas par le hasard (test de McNemar, p &lt; 10⁻¹⁶⁰).</figcaption></figure>
+<section class="band"><h2>Un seul classifieur, testé avec deux masques</h2>
+<p>Le classifieur apprend uniquement avec les masques du dataset. Mais dans l'API, une nouvelle radio arrive sans masque : c'est le U-Net qui le prédit. L'étape <code>compare_masks</code> teste donc le même classifieur deux fois, sur les mêmes 4 235 radios. Seul le masque qui découpe les poumons change.</p>
+<table class="stack" style="margin-top:22px"><thead><tr><th>Masque utilisé pour le test</th><th>Ce que cela mesure</th><th>Bonnes réponses</th></tr></thead><tbody>
+<tr><td data-l="Masque"><b>Celui du dataset</b></td><td data-l="Mesure">Les conditions de l'entraînement : ce que le classifieur vaut avec de bons masques</td><td data-l="Réponses"><b>83,8 %</b></td></tr>
+<tr><td data-l="Masque"><b>Celui du U-Net</b></td><td data-l="Mesure">Les conditions réelles de l'API : <b>le score à retenir pour l'usage</b></td><td data-l="Réponses"><b>62,2 %</b></td></tr></tbody></table>
+<p style="margin-top:18px">L'écart de 21,5 points est donc le prix du changement de masque. À partir d'un point d'écart, en bonnes réponses ou en rappel COVID, on essaiera d'entraîner le classifieur sur des masques du U-Net. Cette règle ne s'applique pas encore, car les deux modèles du 25 décembre sont défaillants. Elle servira pour le run en cours.</p>
+<figure style="margin-top:24px"><h3>Avec les masques du U-Net, la pneumonie virale n'est presque plus reconnue</h3><p>Le rappel est la part des radios d'une classe qui sont bien reconnues.</p><div class="key"><span style="--c:var(--ds)">Masques du dataset</span><span style="--c:var(--un)">Masques du U-Net</span></div><div class="rec" id="rec"></div>
+<figcaption class="src" style="margin-top:16px">Le classifieur donne une autre réponse pour 1 333 radios sur 4 235. L'écart global ne s'explique pas par le hasard (test de McNemar, p &lt; 10⁻¹⁶⁰).</figcaption></figure>
 
 <div class="two sub"><figure><h3>Le classifieur s'est arrêté sur un faux plateau</h3><p>La validation varie fortement d'une epoch à l'autre. Après 5 epochs sans progrès de l'erreur, l'arrêt automatique a gardé les poids de l'epoch 2.</p><div class="key l"><span style="--c:var(--mute)">Entraînement</span><span style="--c:var(--val)">Validation</span></div><svg class="chart" id="c1" tabindex="0" role="img" aria-label="Accuracy du classifieur par epoch. Entraînement de 68 à 90 %, validation entre 55 et 85 %."></svg><details><summary>Voir les valeurs</summary><div class="scroll" id="t1"></div></details></figure>
 <figure><h3>Le U-Net plafonne loin du seuil</h3><p>Une couche de son décodeur s'est éteinte : les étages profonds n'influencent plus le masque. Les 15 dernières epochs n'ont apporté que 0,02 point de Dice.</p><div class="key l"><span style="--c:var(--mute)">Entraînement</span><span style="--c:var(--val)">Validation</span></div><svg class="chart" id="c2" tabindex="0" role="img" aria-label="Dice du U-Net par epoch. La validation finit à 0,78, sous le seuil de 0,9."></svg><details><summary>Voir les valeurs</summary><div class="scroll" id="t2"></div></details></figure></div>
@@ -285,4 +289,3 @@ const links=[...document.querySelectorAll('nav a')],nav=document.querySelector('
 if(c.classList.contains('on'))return;for(const a of links)a.classList.toggle('on',a===c);nav.scrollLeft=c.offsetLeft-nav.clientWidth/2+c.offsetWidth/2}
 addEventListener('scroll',mark,{passive:true});mark()
 }</script></body></html>
-
