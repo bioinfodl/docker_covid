@@ -128,7 +128,7 @@ ol{counter-reset:s;list-style:none;padding:0!important;margin:26px 0;display:gri
 <tr><td data-l="Problème">Une couche du décodeur du U-Net s'éteignait</td><td data-l="Correction">Normalisation après chaque convolution du décodeur</td><td data-l="Résultat"><b>Résolu.</b> Dice de 0,86 à 0,98</td></tr>
 <tr><td data-l="Problème">Le classifieur s'arrêtait trop tôt</td><td data-l="Correction">10 epochs sans progrès avant l'arrêt, au lieu de 5</td><td data-l="Résultat"><b>Gain non prouvé.</b> De 83,8 à 88,0 %, mais six autres entraînements avaient déjà donné de 86,3 à 90,3 %</td></tr>
 <tr><td data-l="Problème">Un U-Net à 0,78 de Dice entrait dans le registre MLflow</td><td data-l="Correction">Seuil relevé de 0,5 à 0,9</td><td data-l="Résultat"><b>En place.</b> Le nouveau U-Net passe, à 0,977</td></tr>
-<tr><td data-l="Problème">DVC mettait 46 minutes à relire le dataset sur Kaggle</td><td data-l="Correction">64 lectures en parallèle</td><td data-l="Résultat"><b>Sans effet.</b> 48 minutes : DVC lit un par un les fichiers de moins de 1 Mo</td></tr></tbody></table></section>
+<tr><td data-l="Problème">DVC mettait 46 minutes à relire le dataset sur Kaggle</td><td data-l="Correction">64 lectures en parallèle</td><td data-l="Résultat"><b>Sans effet.</b> 48 minutes : DVC lit un par un les fichiers de moins de 1 Mo. Remplacé par une copie du dataset sur le disque local, à mesurer</td></tr></tbody></table></section>
 
 <section class="band field" id="etapes"><h2>Huit étapes, deux branches, une seule commande</h2>
 <p><code>dvc repro</code> exécute les étapes décrites dans <code>dvc.yaml</code>. DVC ne relance que celles dont le code, les données ou les réglages ont changé.</p>
@@ -202,7 +202,7 @@ ol{counter-reset:s;list-style:none;padding:0!important;margin:26px 0;display:gri
 <p class="src"><code>trainer/scripts/train_segmentation.py</code>, <code>ds_covid/devices.py</code></p></section>
 
 <section class="band" id="execution"><h2>Un entraînement long s'arrête proprement et reprend</h2>
-<div class="two" style="margin-top:26px"><div><h3>Sur Kaggle</h3><p><code>trainer/kaggle/run.sh</code> prépare un environnement Python 3.11 isolé, vérifie le GPU, relie le dataset, lance <code>dvc repro</code>, puis copie modèles et rapports dans <code>/kaggle/working/results</code>.</p>
+<div class="two" style="margin-top:26px"><div><h3>Sur Kaggle</h3><p><code>trainer/kaggle/run.sh</code> prépare un environnement Python 3.11 isolé, vérifie le GPU, copie le dataset sur le disque local, lance <code>dvc repro</code>, puis copie modèles et rapports dans <code>/kaggle/working/results</code>.</p>
 <p>Le script vise 12 h de session et garde 45 minutes de marge. Si l'epoch suivante risque de dépasser, il s'arrête et copie ses résultats. Une session coupée brutalement, elle, perd ce qui n'a pas été copié.</p></div>
 <div><h3>Reprise</h3><p>Après chaque epoch, le programme sauvegarde les poids, l'optimiseur et l'état des arrêts automatiques. Il refuse la sauvegarde si les données, le code ou les réglages ont changé.</p></div>
 <div><h3>Suivi</h3><p>MLflow enregistre réglages, courbes et modèles. Une copie part vers DagsHub si les identifiants sont présents ; une panne de DagsHub n'arrête pas l'entraînement.</p></div>

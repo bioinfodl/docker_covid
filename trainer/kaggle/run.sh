@@ -9,6 +9,7 @@ set -euo pipefail
 INPUT_DIR=${INPUT_DIR:-/kaggle/input}
 WORK_DIR=${WORK_DIR:-/kaggle/working}
 VENV_DIR=${VENV_DIR:-/kaggle/tmp/venv}
+LOCAL_DATASET=${LOCAL_DATASET:-/kaggle/tmp/raw}
 RESULTS="$WORK_DIR/results"
 SESSION_HOURS=${SESSION_HOURS:-12}
 # Left for saving the models, the evaluation and the copy once the training has stopped
@@ -57,6 +58,22 @@ setup_environment() {
     uv pip install -q --python "$VENV_DIR/bin/python" --require-hashes -r trainer/requirements-kaggle.txt
 }
 
+copy_dataset() {  # copy_dataset <folder>: to $LOCAL_DATASET
+    # Inputs take about 70 ms to open each file, and DVC reads files under 1 MiB one at a time:
+    # hashing the dataset took 48 minutes. Reading many files at once hides this delay.
+    local start=$SECONDS partial="$LOCAL_DATASET.partial" expected copied
+    [ -d "$LOCAL_DATASET" ] && return
+    rm -rf "$partial"
+    mkdir -p "$partial"
+    (cd "$1" && find -L . -type d -print0) | (cd "$partial" && xargs -0 mkdir -p) || return 1
+    (cd "$1" && find -L . -type f -print0 | xargs -0 -P 64 -n 32 cp --parents -t "$partial") || return 1
+    expected=$(find -L "$1" -type f | wc -l)
+    copied=$(find "$partial" -type f | wc -l)
+    [ "$expected" -eq "$copied" ] || return 1
+    mv "$partial" "$LOCAL_DATASET"
+    echo "[INFO] $copied fichiers copiés sur le disque local en $((SECONDS - start)) s"
+}
+
 link_dataset() {
     local dataset class sub
     dataset=$(find_input d COVID-19_Radiography_Dataset)
@@ -69,7 +86,13 @@ link_dataset() {
     # With raw.dvc present, dvc repro would silently rewrite it if the content differs, and
     # copy the dataset to its cache. Without it, data/raw is a plain dependency.
     if [ -f data/raw.dvc ]; then mv data/raw.dvc "$VENV_DIR/raw.dvc.expected"; fi
-    ln -sfn "$(dirname "$dataset")" data/raw
+    dataset=$(dirname "$dataset")
+    if copy_dataset "$dataset"; then
+        dataset=$LOCAL_DATASET
+    else
+        echo "[WARN] Copie locale du dataset impossible : lecture directe, bien plus lente"
+    fi
+    ln -sfn "$dataset" data/raw
 }
 
 restore_previous_session() {
@@ -137,9 +160,6 @@ link_dataset
 restore_previous_session
 trap save_results EXIT
 dvc config --local cache.type hardlink,symlink  # no second copy of the arrays
-# DVC reads every image of the dataset to hash it. Inputs are slow to answer (46 minutes with
-# the default 8 threads) but do not use the CPU: read many at once.
-dvc config --local core.checksum_jobs 64
 
 status=0
 dvc repro || status=$?
