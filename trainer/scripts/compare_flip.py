@@ -10,19 +10,20 @@ Writes: outputs/flip_comparison.json and outputs/flip_comparison/<run>/
 Finished runs are kept: after an interruption, run it again to continue.
 """
 import json
-import os
-import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
-from queue import Queue
 
 import numpy as np
 import yaml
 
-SCRIPTS_DIR = Path(__file__).parent
-sys.path.insert(0, str(SCRIPTS_DIR.parent / "src"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+from ds_covid.experiments import (  # noqa: E402
+    isolated_env,
+    run_on_free_gpus,
+    run_scripts,
+)
 from ds_covid.paths import (  # noqa: E402
     CHECKPOINTS_DIR,
     DATA_DIR,
@@ -50,15 +51,6 @@ def build_params(params: dict, flip: bool, seed: int) -> dict:
     }
 
 
-def list_gpus() -> list[str]:
-    """Return GPU numbers, or one empty value (CPU) without a GPU."""
-    try:
-        found = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return [""]
-    return [str(i) for i, _ in enumerate(found.splitlines())] or [""]
-
-
 def train_and_evaluate(name: str, params: dict, gpu: str) -> int:
     """Run train.py then evaluate.py in separate folders. Returns the exit code."""
     outputs, data = RUNS_DIR / name, DATA_DIR / "experiments" / name
@@ -74,32 +66,10 @@ def train_and_evaluate(name: str, params: dict, gpu: str) -> int:
     if not (data / "processed").exists():
         (data / "processed").symlink_to(PROCESSED_DIR.resolve())
 
-    # Tracked locally only: experiments must not register models on the shared MLflow server.
-    # Emptied, not removed: train.py would read the missing ones from .env.
-    env = os.environ | {
-        "DAGSHUB_MLFLOW_TRACKING_URI": "",
-        "DAGSHUB_USERNAME": "",
-        "DAGSHUB_TOKEN": "",
-        "DS_COVID_PARAMS_FILE": str(params_file),
-        "DS_COVID_DATA_DIR": str(data),
-        "DS_COVID_OUTPUTS_DIR": str(outputs),
-        "DS_COVID_CHECKPOINTS_DIR": str(CHECKPOINTS_DIR / "flip" / name),
-        "MLFLOW_TRACKING_URI": f"sqlite:///{data / 'mlflow.db'}",
-        "CUDA_VISIBLE_DEVICES": gpu,
-    }
+    env = isolated_env(params_file, data, outputs, CHECKPOINTS_DIR / "flip" / name)
+    env["CUDA_VISIBLE_DEVICES"] = gpu
     print(f"[INFO] {name} : démarré (GPU {gpu or 'aucun'})", flush=True)
-    log_file = data / "run.log"
-    with open(log_file, "a", encoding="utf-8") as log:
-        for script in ("train.py", "evaluate.py"):
-            code = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / script)],
-                env=env, stdout=log, stderr=subprocess.STDOUT, check=False,
-            ).returncode
-            if code != 0:
-                print(f"[WARN] {name} : {script} arrêté (code {code}), journal : {log_file}", flush=True)
-                return code
-    print(f"[INFO] {name} : terminé", flush=True)
-    return 0
+    return run_scripts(name, [("train.py", env), ("evaluate.py", env)], data / "run.log")
 
 
 def read_scores(name: str) -> dict:
@@ -129,24 +99,12 @@ def summarize(scores: dict[int, dict[str, dict]]) -> dict:
 def main() -> None:
     """Train every run, one per GPU, then write the comparison."""
     params = yaml.safe_load(PARAMS_FILE.read_text(encoding="utf-8"))
-    gpus = list_gpus()
-    free_gpus: Queue[str] = Queue()
-    for gpu in gpus:
-        free_gpus.put(gpu)
-
-    def run(setting: tuple[int, bool]) -> int:
-        """Wait for a free GPU, then train."""
-        seed, flip = setting
-        gpu = free_gpus.get()
-        try:
-            return train_and_evaluate(run_name(flip, seed), build_params(params, flip, seed), gpu)
-        finally:
-            free_gpus.put(gpu)
-
-    with ThreadPoolExecutor(len(gpus)) as pool:
-        codes = list(pool.map(run, [(seed, flip) for seed in SEEDS for flip in (True, False)]))
-    if any(codes):
-        sys.exit(max(codes))
+    code = run_on_free_gpus([
+        partial(train_and_evaluate, run_name(flip, seed), build_params(params, flip, seed))
+        for seed in SEEDS for flip in (True, False)
+    ])
+    if code:
+        sys.exit(code)
 
     result = summarize({
         seed: {"flip_on": read_scores(run_name(True, seed)), "flip_off": read_scores(run_name(False, seed))}
