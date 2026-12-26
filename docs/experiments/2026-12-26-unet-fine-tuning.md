@@ -1,6 +1,6 @@
 # Faut-il garder la phase 2 de l'entraînement du U-Net ?
 
-**Statut : décidé le 26 décembre 2026, phase 2 désactivée.**
+**Statut : phase 2 désactivée le 26 décembre 2026, décision à revoir : elle aide à reconnaître le COVID.**
 
 ## Question
 
@@ -25,8 +25,25 @@ epoch, après 37 minutes. La raccourcir à quelques epochs n'apporterait donc ri
 On la désactive (`segmentation.fine_tune_epochs: 0`). Elle prenait près de la moitié du run
 (4 h 31). Le code reste en place : il suffit de lui redonner des epochs.
 
-## Ce qui n'est pas mesuré
+## Vérification : l'effet sur le classifieur (26 décembre)
 
-- L'effet de ces 0,003 de Dice sur les réponses du classifieur. L'étape `compare_masks` du
-  prochain run le dira : au run précédent, les masques du U-Net ne changeaient pas l'accuracy.
-- Une seule mesure, avec une seule seed.
+Le Dice ne dit pas ce que ces 0,003 changent pour le classifieur. Le run suivant, sans phase 2
+(commit `fe40af5`), a un Dice de validation de 0,973 et dure 1 h 33. On croise donc les modèles
+des deux runs sur les 724 radios COVID du test.
+
+| COVID reconnus | Classifieur `9c8d146` | Classifieur `fe40af5` |
+|---|---|---|
+| Masques du dataset | 679 (93,8 %) | 660 (91,2 %) |
+| Masques du U-Net, phases 1 et 2 | 669 (92,4 %) | 644 (89,0 %) |
+| Masques du U-Net, phase 1 seule | 652 (90,1 %) | 619 (85,5 %) |
+
+- Sans phase 2, 17 et 25 COVID de moins sont reconnus (McNemar : p = 0,0015 et p = 0,0001).
+- L'accuracy bouge peu : 0,3 point de moins au plus.
+- Les COVID perdus avec le second classifieur ont pourtant de bons masques : Dice moyen de 0,98.
+  Le classifieur est donc sensible à de petites différences de contour.
+
+Méthode : les fonctions de `compare_masks.py`, appliquées hors de Kaggle aux modèles des deux
+runs. Les combinaisons déjà évaluées sur Kaggle redonnent exactement les mêmes nombres.
+
+**Limite :** chaque U-Net n'a été entraîné qu'une fois. Une partie de l'écart peut venir de
+l'entraînement lui-même, et pas seulement de la phase 2.

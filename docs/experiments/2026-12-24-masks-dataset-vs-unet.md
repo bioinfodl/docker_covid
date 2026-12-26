@@ -1,6 +1,6 @@
 # Masques du dataset ou masques du U-Net pour le classifieur ?
 
-**Statut : mesuré le 26 décembre 2026 avec un U-Net corrigé. Décision à prendre.**
+**Statut : décidé le 26 décembre 2026, on essaie un entraînement sur les masques du U-Net.**
 
 ## Question
 
@@ -66,6 +66,24 @@ l'entraînement actuel.
   chances de trouver un écart par hasard.
 - Un écart non significatif ne prouve pas l'absence de perte : avec 724 radios COVID, une petite
   baisse peut passer inaperçue.
+
+## Résultats du run suivant et décision (26 décembre)
+
+Run Kaggle du 26 décembre 2026, commit `fe40af5`, U-Net entraîné sans sa phase 2.
+
+| | Masques du dataset | Masques du U-Net | Écart | p |
+|---|---|---|---|---|
+| Accuracy | 90,2 % | 89,7 % | −0,4 point | 0,24 |
+| Rappel COVID | 91,2 % | 85,5 % | −5,7 points | 3 × 10⁻⁸ |
+| Rappel Normal | 93,2 % | 93,3 % | +0,1 point | 0,91 |
+| Rappel Viral Pneumonia | 95,5 % | 92,6 % | −3,0 points | 0,02 |
+| Rappel Lung Opacity | 83,1 % | 85,5 % | +2,3 points | 0,004 |
+
+Le rappel COVID baisse de plus d'un point, avec p < 0,05 : **on essaie un entraînement sur les
+masques du U-Net.**
+
+L'arrêt de la phase 2 explique une partie de la baisse, pas tout : avec le U-Net du run précédent,
+ce même classifieur perd encore 2,2 points (p = 0,01). Voir `2026-12-26-unet-fine-tuning.md`.
 
 ## Premier essai, non concluant (25 décembre)
 
