@@ -19,7 +19,8 @@ from sklearn.metrics import f1_score, recall_score
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from ds_covid.normalization import to_classifier_input, to_unet_input  # noqa: E402
+from ds_covid.mask_prediction import predict_masks  # noqa: E402
+from ds_covid.normalization import to_classifier_input  # noqa: E402
 from ds_covid.paths import (  # noqa: E402
     AUGMENTED_DIR,
     MODELS_DIR,
@@ -27,26 +28,11 @@ from ds_covid.paths import (  # noqa: E402
     PARAMS_FILE,
 )
 from ds_covid.preprocessing import apply_pipeline  # noqa: E402
-from ds_covid.segmentation import clean_mask, collect_pairs  # noqa: E402
+from ds_covid.segmentation import collect_pairs  # noqa: E402
 
 REPORT_FILE = OUTPUTS_DIR / "mask_comparison.json"
 BATCH_SIZE = 32
 FAILED = -1  # aucun poumon dans le mask : l'API répondrait par une erreur
-
-
-def predict_masks(unet, images: list[np.ndarray], img_size: int, seg_params: dict) -> list[np.ndarray]:
-    """Prédit les masks comme le fait segmentation-service (predict_lung_mask)."""
-    resized = [cv2.resize(i, (img_size, img_size), interpolation=cv2.INTER_LINEAR) for i in images]
-    predictions = unet.predict(to_unet_input(np.stack(resized)[..., None]), verbose=0)
-    masks = []
-    for image, prediction in zip(images, predictions, strict=True):
-        mask = clean_mask(
-            (prediction[:, :, 0] > 0.5).astype(np.uint8) * 255,
-            n_components=seg_params["clean_mask_components"],
-            closing_kernel_size=seg_params["clean_mask_closing_kernel"],
-        )
-        masks.append(cv2.resize(mask, image.shape[::-1], interpolation=cv2.INTER_NEAREST))
-    return masks
 
 
 def classify(classifier, images: list[np.ndarray], masks: list[np.ndarray], prep: dict) -> np.ndarray:

@@ -152,6 +152,7 @@ stages:
     cmd: python trainer/scripts/compare_masks.py
     deps:
       - trainer/scripts/compare_masks.py
+      - trainer/src/ds_covid/mask_prediction.py
       - trainer/src/ds_covid/normalization.py
       - trainer/src/ds_covid/preprocessing.py
       - trainer/src/ds_covid/segmentation.py

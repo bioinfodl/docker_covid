@@ -171,4 +171,7 @@ fi
 if [ "$status" -eq 0 ] && [ "${COMPARE_FLIP:-0}" = 1 ]; then
     python trainer/scripts/compare_flip.py || status=$?
 fi
+if [ "$status" -eq 0 ] && [ "${COMPARE_TRAIN_MASKS:-0}" = 1 ]; then
+    python trainer/scripts/compare_train_masks.py || status=$?
+fi
 exit "$status"

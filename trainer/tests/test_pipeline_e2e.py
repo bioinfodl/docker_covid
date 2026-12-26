@@ -63,7 +63,7 @@ def _run(workspace: Path, *args: str, **extra_env: str) -> subprocess.CompletedP
     }
     return subprocess.run(
         [sys.executable, *args],
-        cwd=workspace, env=env, capture_output=True, text=True, timeout=300, check=False,
+        cwd=workspace, env=env, capture_output=True, text=True, timeout=600, check=False,
     )
 
 
@@ -168,3 +168,34 @@ def test_masks_are_compared_on_the_whole_test_set(pipeline):
     accuracy = _read_json(workspace, "evaluation_report.json")["accuracy"]
     assert report["n_test"] == 16
     assert report["dataset_masks"]["accuracy"] == pytest.approx(accuracy)
+
+
+def test_training_masks_are_compared(pipeline):
+    """The whole experiment, with one seed and real (tiny) trainings."""
+    workspace, segmentation = pipeline[CLASSIFICATION][0], pipeline[SEGMENTATION][0]
+    shutil.copy(segmentation / "data/models/segmentation.keras", workspace / "data/models")
+    shutil.copytree(
+        segmentation / "data/processed/segmentation", workspace / "data/processed/segmentation",
+        dirs_exist_ok=True,
+    )
+    pipeline_model = (workspace / "data/models/classification.keras").read_bytes()
+    params = _small_params()  # resuming is already covered: one epoch each is enough
+    params["train"] |= {"epochs": 1, "views_per_epoch": 1}
+    params["segmentation"] |= {"freeze_epochs": 1, "fine_tune_epochs": 0}
+    params_file = workspace / "experiment_params.yaml"
+    params_file.write_text(yaml.safe_dump(params), encoding="utf-8")
+    result = _run(
+        workspace, "trainer/scripts/compare_train_masks.py", "--seeds", "42",
+        DS_COVID_PARAMS_FILE=str(params_file),
+    )
+    logs = [p.read_text(encoding="utf-8")[-1500:] for p in workspace.glob("data/experiments/train_masks/*/run.log")]
+    assert result.returncode == 0, "\n".join([result.stdout, result.stderr[-3000:], *logs])
+
+    scores = _read_json(workspace, "train_masks_comparison.json")["per_seed"]["42"]
+    assert scores["dataset"].keys() == scores["unet"].keys() == {"val", "test", "epochs"}
+    tested = [
+        np.sum(_read_json(workspace, f"train_masks_comparison/{run}/test/evaluation_report.json")["confusion_matrix"])
+        for run in ("masks-dataset_seed-42", "masks-unet_seed-42")
+    ]
+    assert tested == [16, 16]
+    assert (workspace / "data/models/classification.keras").read_bytes() == pipeline_model
