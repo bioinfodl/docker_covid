@@ -1,6 +1,6 @@
 # Masques du dataset ou masques du U-Net pour le classifieur ?
 
-**Statut : mesuré le 25 décembre 2026, non concluant (U-Net défaillant). À refaire.**
+**Statut : mesuré le 26 décembre 2026 avec un U-Net corrigé. Décision à prendre.**
 
 ## Question
 
@@ -30,6 +30,33 @@ l'entraînement : ils seraient meilleurs que ceux d'une nouvelle radio.
 
 ## Résultats
 
+Run Kaggle de la nuit du 25 au 26 décembre 2026, commit `9c8d146`, 4 235 images de test.
+
+| | Masques du dataset | Masques du U-Net | Écart |
+|---|---|---|---|
+| Accuracy | 88,0 % | 88,3 % | +0,3 point |
+| F1 macro | 0,881 | 0,882 | |
+| Rappel COVID | 93,8 % | 92,4 % | −1,4 point (10 images sur 724) |
+| Rappel Normal | 89,2 % | 90,1 % | +0,9 point |
+| Rappel Viral Pneumonia | 91,4 % | 89,2 % | −2,2 points (6 images sur 269) |
+| Rappel Lung Opacity | 81,8 % | 82,5 % | +0,7 point |
+
+- Accuracy : l'écart peut s'expliquer par le hasard (McNemar : p = 0,51). 247 réponses changent,
+  dans les deux sens. Aucun masque vide.
+- U-Net : Dice de 0,977 sur le test (0,980 après nettoyage), contre 0,786 (0,857) au premier essai.
+- Classifieur : 18 epochs, poids de la huitième. Avec les masques du dataset, 268 de ses 947
+  réponses COVID sont fausses.
+
+## Décision
+
+À prendre. L'accuracy respecte la limite d'un point, pas le rappel COVID (1,4 point) : selon la
+règle, on essaie un entraînement sur les masques du U-Net.
+
+Réserve : la règle ne tient pas compte du hasard. Un point de rappel COVID ne représente que
+7 images, et `compare_masks` ne teste pas cet écart. Un seul entraînement a été mesuré.
+
+## Premier essai, non concluant (25 décembre)
+
 Run Kaggle du 25 décembre 2026, commit `3408fc9`, 4 235 images de test.
 
 | | Masques du dataset | Masques du U-Net |
@@ -43,14 +70,10 @@ Run Kaggle du 25 décembre 2026, commit `3408fc9`, 4 235 images de test.
 
 Écart d'accuracy : 21,5 points (McNemar : p < 10⁻¹⁶⁰). Aucun masque vide.
 
-## Décision
-
-Aucune : les deux modèles de ce run sont défaillants, la règle ne s'applique donc pas encore.
+Aucune décision : les deux modèles de ce run sont défaillants, la règle ne s'applique donc pas encore.
 
 - **U-Net** : Dice de 0,79 sur le test (0,86 après nettoyage). Dans le modèle enregistré, une
   couche du décodeur (`conv2d_5`) a tous ses canaux à zéro : les étages profonds n'influencent
   plus le masque. Le décodeur n'a pas de normalisation, et ses activations ont explosé.
 - **Classifieur** : arrêté à l'epoch 7, il garde les poids de la deuxième. La même
   configuration, relancée le même jour, atteint 89,0 %.
-
-À refaire une fois les deux corrigés.
