@@ -136,7 +136,7 @@ ol{counter-reset:s;list-style:none;padding:0!important;margin:26px 0;display:gri
 <tr><td data-l="Problème">Le classifieur s'arrêtait trop tôt</td><td data-l="Correction">10 epochs sans progrès avant l'arrêt, au lieu de 5</td><td data-l="Résultat"><b>Gain non prouvé.</b> 88,0 puis 90,2 %, mais six autres entraînements avaient déjà donné de 86,3 à 90,3 %</td></tr>
 <tr><td data-l="Problème">Un U-Net à 0,78 de Dice entrait dans le registre MLflow</td><td data-l="Correction">Seuil relevé de 0,5 à 0,9</td><td data-l="Résultat"><b>En place.</b> Les deux U-Net suivants passent, à 0,977 et 0,973</td></tr>
 <tr><td data-l="Problème">DVC mettait 46 minutes à relire le dataset sur Kaggle</td><td data-l="Correction">64 lectures en parallèle</td><td data-l="Résultat"><b>Sans effet</b>, puis résolu par une copie du dataset sur le disque local : 33 secondes</td></tr>
-<tr><td data-l="Problème">La phase 2 du U-Net prenait 2 h 11</td><td data-l="Correction">Phase 2 désactivée</td><td data-l="Résultat"><b>À revoir.</b> Le run dure 1 h 33 au lieu de 4 h 31, mais le rappel COVID baisse</td></tr></tbody></table></section>
+<tr><td data-l="Problème">La phase 2 du U-Net prenait 2 h 11</td><td data-l="Correction">Phase 2 désactivée</td><td data-l="Résultat"><b>Annulé.</b> Le run durait 1 h 33 au lieu de 4 h 31, mais reconnaissait moins de COVID</td></tr></tbody></table></section>
 
 <section class="band field" id="etapes"><h2>Huit étapes, deux branches, une seule commande</h2>
 <p><code>dvc repro</code> exécute les étapes décrites dans <code>dvc.yaml</code>. DVC ne relance que celles dont le code, les données ou les réglages ont changé.</p>
@@ -200,13 +200,13 @@ ol{counter-reset:s;list-style:none;padding:0!important;margin:26px 0;display:gri
 <p>L'encodeur MobileNetV2, déjà entraîné sur ImageNet, résume la radio jusqu'à 8 × 8. Le décodeur reconstruit un masque à la taille d'origine. À chaque étage, il reçoit aussi les détails vus à l'aller, sans quoi le contour serait flou. Chaque convolution du décodeur est normalisée, pour éviter que des couches s'éteignent. Le tout compte 15,6 millions de paramètres.</p>
 <figure><div class="scroll"><svg viewBox="0 0 1000 330" role="img" aria-label="L'encodeur descend de 256 à 8, le décodeur remonte à 256, quatre connexions relient les étages de même taille" font-size="14" fill="currentColor" id="u"></svg></div>
 <figcaption class="src">Côté de l'image à chaque étage. Source : <code>ds_covid/segmentation.py</code>.</figcaption></figure>
-<table class="stack" style="margin-top:24px"><thead><tr><th></th><th>Phase 1 : décodeur seul</th><th>Phase 2 : réseau entier, désactivée</th></tr></thead><tbody>
+<table class="stack" style="margin-top:24px"><thead><tr><th></th><th>Phase 1 : décodeur seul</th><th>Phase 2 : réseau entier</th></tr></thead><tbody>
 <tr><td data-l=""><b>But</b></td><td data-l="Phase 1">Apprendre à dessiner un masque sans abîmer l'encodeur, gelé</td><td data-l="Phase 2">Affiner l'ensemble, très doucement</td></tr>
 <tr><td data-l=""><b>Pas (Adam)</b></td><td data-l="Phase 1">0,001</td><td data-l="Phase 2">0,00001</td></tr>
-<tr><td data-l=""><b>Epochs max.</b></td><td data-l="Phase 1">8, arrêt après 3 sans progrès</td><td data-l="Phase 2">0, contre 25 dans le run mesuré</td></tr>
+<tr><td data-l=""><b>Epochs max.</b></td><td data-l="Phase 1">8, arrêt après 3 sans progrès</td><td data-l="Phase 2">25, arrêt après 4 sans progrès</td></tr>
 <tr><td data-l=""><b>Pas divisé par 2</b></td><td data-l="Phase 1">Après 1 epoch sans progrès</td><td data-l="Phase 2">Après 2 epochs sans progrès</td></tr>
 <tr><td data-l=""><b>Images par lot</b></td><td data-l="Phase 1">16 par GPU</td><td data-l="Phase 2">8 par GPU</td></tr></tbody></table>
-<p style="margin-top:18px">L'erreur additionne l'entropie croisée binaire, qui juge chaque pixel, et la perte Dice, qui juge le recouvrement des deux formes. Le meilleur modèle est conservé. La phase 2 reste dans le code : il suffit de lui redonner des epochs dans <code>params.yaml</code>. S'il y a plusieurs GPU, ils se partagent chaque lot.</p>
+<p style="margin-top:18px">L'erreur additionne l'entropie croisée binaire, qui juge chaque pixel, et la perte Dice, qui juge le recouvrement des deux formes. Le meilleur modèle des deux phases est conservé. S'il y a plusieurs GPU, ils se partagent chaque lot.</p>
 <p class="src"><code>trainer/scripts/train_segmentation.py</code>, <code>ds_covid/devices.py</code></p></section>
 
 <section class="band" id="execution"><h2>Un entraînement long s'arrête proprement et reprend</h2>

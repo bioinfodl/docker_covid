@@ -1,6 +1,6 @@
 # Faut-il garder la phase 2 de l'entraînement du U-Net ?
 
-**Statut : phase 2 désactivée le 26 décembre 2026, décision à revoir : elle aide à reconnaître le COVID.**
+**Statut : phase 2 désactivée puis réactivée le 26 décembre 2026 : elle aide à reconnaître le COVID.**
 
 ## Question
 
@@ -20,7 +20,7 @@ Run Kaggle de la nuit du 25 au 26 décembre 2026, commit `9c8d146`, deux GPU T4.
 La phase 2 commence par faire baisser le Dice : elle ne dépasse la phase 1 qu'à sa septième
 epoch, après 37 minutes. La raccourcir à quelques epochs n'apporterait donc rien.
 
-## Décision
+## Première décision
 
 On la désactive (`segmentation.fine_tune_epochs: 0`). Elle prenait près de la moitié du run
 (4 h 31). Le code reste en place : il suffit de lui redonner des epochs.
@@ -44,6 +44,10 @@ des deux runs sur les 724 radios COVID du test.
 
 Méthode : les fonctions de `compare_masks.py`, appliquées hors de Kaggle aux modèles des deux
 runs. Les combinaisons déjà évaluées sur Kaggle redonnent exactement les mêmes nombres.
+
+## Décision
+
+On réactive la phase 2 (`segmentation.fine_tune_epochs: 25`).
 
 **Limite :** chaque U-Net n'a été entraîné qu'une fois. Une partie de l'écart peut venir de
 l'entraînement lui-même, et pas seulement de la phase 2.
