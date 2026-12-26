@@ -46,7 +46,9 @@ segmentation:
   encoder_weights: imagenet       # null = encoder aléatoire, sans téléchargement (tests uniquement)
   freeze_epochs: 8                # phase 1 : encoder gelé, seul le decoder apprend
   freeze_lr: 0.001
-  fine_tune_epochs: 25             # phase 2 : encoder dégelé, fine-tuning complet
+  fine_tune_epochs: 0              # phase 2 : encoder dégelé, fine-tuning complet. 0 = désactivée :
+                                    # 25 epochs prenaient 2 h 11 pour +0.003 de Dice
+                                    # (docs/experiments/2026-12-26-unet-fine-tuning.md)
   fine_tune_lr: 0.00001            # LR très bas : affiner sans détruire les poids ImageNet
   # Tailles de batch PAR GPU : avec 2 GPU, chaque mise à jour des poids porte sur le double d'images
   batch_size: 16                   # phase 1 : 32 déclenche un OOM GPU (RTX 3060 12GB) : 9.22GiB demandés

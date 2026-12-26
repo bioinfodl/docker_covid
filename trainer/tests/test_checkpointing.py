@@ -77,6 +77,16 @@ def test_interruption_after_the_last_epoch_only_restores_the_best_weights(tmp_pa
         np.testing.assert_array_equal(actual, wanted)
 
 
+def test_zero_epochs_leaves_the_model_untouched(tmp_path):
+    """segmentation.fine_tune_epochs: 0 disables the second phase of the U-Net."""
+    model = _model()
+    before = model.get_weights()
+    store = CheckpointStore(tmp_path, "f")
+    assert fit_resumable(model, *_data(), 0, _callbacks(tmp_path), store, "train") == 0
+    for actual, wanted in zip(model.get_weights(), before, strict=True):
+        np.testing.assert_array_equal(actual, wanted)
+
+
 def test_checkpoint_of_other_parameters_is_ignored(tmp_path, monkeypatch, capsys):
     _interrupt_each_epoch(monkeypatch)
     with pytest.raises(SystemExit):
