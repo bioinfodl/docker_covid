@@ -53,7 +53,19 @@ Run Kaggle de la nuit du 25 au 26 décembre 2026, commit `9c8d146`, 4 235 images
 règle, on essaie un entraînement sur les masques du U-Net.
 
 Réserve : la règle ne tient pas compte du hasard. Un point de rappel COVID ne représente que
-7 images, et `compare_masks` ne teste pas cet écart. Un seul entraînement a été mesuré.
+7 images, et `compare_masks` ne testait pas cet écart. Un seul entraînement a été mesuré.
+
+## Règle complétée pour le prochain run (26 décembre, avant ses résultats)
+
+`compare_masks` fait maintenant un test de McNemar par classe (`recall_tests`). On essaie un
+entraînement sur les masques du U-Net si l'accuracy ou le rappel COVID **baisse d'au moins un
+point avec ces masques, et que p < 0,05** pour cette même mesure. Sinon, on garde
+l'entraînement actuel.
+
+- Les autres classes sont notées, mais ne décident pas : tester quatre classes multiplie les
+  chances de trouver un écart par hasard.
+- Un écart non significatif ne prouve pas l'absence de perte : avec 724 radios COVID, une petite
+  baisse peut passer inaperçue.
 
 ## Premier essai, non concluant (25 décembre)
 

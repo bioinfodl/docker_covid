@@ -66,3 +66,23 @@ def test_comparison_is_paired_and_failures_are_errors():
     assert result["unet_masks"]["recall"] == pytest.approx({"COVID": 1 / 3, "Normal": 0.8})
     assert (result["correct_only_with_dataset_masks"], result["correct_only_with_unet_masks"]) == (3, 0)
     assert result["mcnemar_p_value"] == pytest.approx(0.25)
+
+
+def test_recall_is_tested_class_by_class():
+    """A loss on COVID must show even when gains on another class cancel it overall."""
+    truth = np.repeat([0, 1], 10)
+    dataset, unet = truth.copy(), truth.copy()
+    unet[:6] = 1  # six COVID only recognised with the dataset masks
+    dataset[10:16] = 0  # six Normal only recognised with the U-Net masks
+    result = compare_masks.compare(truth, dataset, unet, CLASSES)
+    assert (result["accuracy_gap"], result["mcnemar_p_value"]) == (0, 1)
+    assert result["recall_tests"] == {
+        "COVID": {
+            "gap": pytest.approx(0.6), "correct_only_with_dataset_masks": 6,
+            "correct_only_with_unet_masks": 0, "mcnemar_p_value": pytest.approx(2 / 2**6),
+        },
+        "Normal": {
+            "gap": pytest.approx(-0.6), "correct_only_with_dataset_masks": 0,
+            "correct_only_with_unet_masks": 6, "mcnemar_p_value": pytest.approx(2 / 2**6),
+        },
+    }

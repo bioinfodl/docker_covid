@@ -83,11 +83,30 @@ def summarize(truth: np.ndarray, predicted: np.ndarray, classes: dict) -> dict:
     }
 
 
-def compare(truth: np.ndarray, dataset: np.ndarray, unet: np.ndarray, classes: dict) -> dict:
-    """Compare les deux sources sur les mêmes images (test apparié exact de McNemar)."""
+def mcnemar(truth: np.ndarray, dataset: np.ndarray, unet: np.ndarray) -> dict:
+    """Test apparié exact : seules comptent les images reconnues avec une source et pas l'autre."""
     only_dataset = int(np.sum((dataset == truth) & (unet != truth)))
     only_unet = int(np.sum((unet == truth) & (dataset != truth)))
     discordant = only_dataset + only_unet
+    return {
+        "correct_only_with_dataset_masks": only_dataset,
+        "correct_only_with_unet_masks": only_unet,
+        "mcnemar_p_value": float(binomtest(only_dataset, discordant).pvalue) if discordant else 1.0,
+    }
+
+
+def compare_recalls(truth: np.ndarray, dataset: np.ndarray, unet: np.ndarray, classes: dict) -> dict:
+    """Le même test, restreint aux images de chaque classe : il porte alors sur le rappel."""
+    tests = {}
+    for name, label in classes.items():
+        only = truth == label
+        gap = np.mean(dataset[only] == label) - np.mean(unet[only] == label)
+        tests[name] = {"gap": float(gap), **mcnemar(truth[only], dataset[only], unet[only])}
+    return tests
+
+
+def compare(truth: np.ndarray, dataset: np.ndarray, unet: np.ndarray, classes: dict) -> dict:
+    """Compare les deux sources sur les mêmes images, au total puis classe par classe."""
     scores = {
         "dataset_masks": summarize(truth, dataset, classes),
         "unet_masks": summarize(truth, unet, classes),
@@ -97,9 +116,8 @@ def compare(truth: np.ndarray, dataset: np.ndarray, unet: np.ndarray, classes: d
         **scores,
         "accuracy_gap": scores["dataset_masks"]["accuracy"] - scores["unet_masks"]["accuracy"],
         "different_predictions": int(np.sum(dataset != unet)),
-        "correct_only_with_dataset_masks": only_dataset,
-        "correct_only_with_unet_masks": only_unet,
-        "mcnemar_p_value": float(binomtest(only_dataset, discordant).pvalue) if discordant else 1.0,
+        **mcnemar(truth, dataset, unet),
+        "recall_tests": compare_recalls(truth, dataset, unet, classes),
     }
 
 
@@ -131,6 +149,11 @@ def main() -> None:
         f"masks U-Net={result['unet_masks']['accuracy']:.4f}  p={result['mcnemar_p_value']:.3g}",
         flush=True,
     )
+    for name, test in result["recall_tests"].items():
+        print(
+            f"[INFO] Rappel {name} : écart={test['gap']:+.4f}  p={test['mcnemar_p_value']:.3g}",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
