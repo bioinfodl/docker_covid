@@ -9,13 +9,13 @@ surtout si la soutenance est proche (voir CLAUDE.md § Calendrier).
 ### Fuite / exposition (repo public)
 - Fichiers trackés contenant secrets, clés API, mots de passe, données personnelles
 - `.env`, `.claude/`, `mlruns/`, `data/raw/` correctement gitignorés
-- Résidus de notebooks (`test.ipynb`, `train.ipynb`, `train_segmentation.ipynb`) : sorties de
+- Résidus de notebooks (`train.ipynb`, `train_segmentation.ipynb`, `trainer/kaggle/notebook.ipynb`) : sorties de
   cellules contenant des chemins locaux, tokens, ou données sensibles avant tout commit
 
 ### Architecture
 - Couplage entre backend/, data-service/, log-service/ (imports Python directs interdits)
 - Cohérence des ports déclarés (README vs config.py vs docker-compose.yml)
-- Duplication entre `shared/logging_config.py` et les copies locales éventuelles
+- Divergence entre les copies de `logging_config.py` (une par service, plus de dossier `shared/`)
 
 ### Qualité de code
 - Fonctions/fichiers hors gabarit (voir `.claude/rules/common/coding-style.md`)

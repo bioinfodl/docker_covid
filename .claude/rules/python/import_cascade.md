@@ -114,16 +114,13 @@ depuis un futur service ML séparé — ce projet n'en a pas encore, mais le pri
 
 **Règle** : avant d'écrire `from X import Y` dans un `_service.py` ou `_utils.py` → vérifier si `X` est déjà importé ailleurs. Si oui → ajouter un paramètre, injecter depuis `router.py`.
 
-**Ce que R12 ne concerne PAS** (précision actée 2026-07-11, question posée en
-session sur `md_to_docx.py`) : une constante (regex, seuil, template string...)
+**Ce que R12 ne concerne PAS** (précision actée 2026-07-11) : une constante (regex, seuil, template string...)
 utilisée **uniquement à l'intérieur du fichier qui la déclare**, sans qu'aucun
 autre module ne l'importe, n'a rien à faire dans un `_config.py`. Centraliser
 n'a de sens que pour éviter une duplication d'import entre **au moins deux**
 fichiers (edge≥2 réel) — pas par principe. Une constante privée
 (`_MA_CONSTANTE`) en tête de module reste la bonne pratique tant qu'elle
-n'est consommée que localement. Exemples déjà dans ce repo : les regex
-`_TABLE_ROW_RE`/`_BULLET_RE`/etc. de `dashboard/src/dashboard/md_to_docx.py`,
-`_DOCX_MIME` de `dashboard/src/dashboard/dashboard_service.py`.
+n'est consommée que localement.
 
 ## R13 — DI par paramètre simple = piège de patchabilité des tests (routers FastAPI)
 

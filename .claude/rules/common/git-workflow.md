@@ -20,5 +20,4 @@ When creating PRs:
 4. Include test plan with TODOs
 5. Push with `-u` flag if new branch
 
-> For the full development process (planning, TDD, code review) before git operations,
-> see [development-workflow.md](./development-workflow.md).
+> Before git operations, see [testing.md](./testing.md) and [code-review.md](./code-review.md).
