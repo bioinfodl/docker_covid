@@ -2,7 +2,7 @@
 from pathlib import Path
 
 import numpy as np
-from ds_covid.splitting import sample_id, source_id, split_by_source
+from ds_covid.splitting import sample_id, source_id, split_by_source, split_halves
 
 VARIANTS = ("", "_aug0", "_aug1", "_aug10")
 
@@ -37,3 +37,12 @@ def test_validation_is_originals_only_and_stratified():
 def test_split_is_reproducible():
     first, second = (split_by_source(_ids(), 0.15, 42) for _ in range(2))
     assert all(np.array_equal(a, b) for a, b in zip(first, second, strict=True))
+
+
+def test_halves_keep_variants_together_and_share_each_class():
+    ids = _ids()
+    halves = split_halves(ids, 42)
+    first, second = ({source_id(i) for i in ids[halves == n]} for n in (1, 2))
+    assert not first & second and len(first | second) == 160
+    assert sum(i.startswith("COVID/") for i in first) == 20 and len(first) == 80
+    assert np.array_equal(halves, split_halves(ids, 42))

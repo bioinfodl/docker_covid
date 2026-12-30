@@ -1,9 +1,10 @@
-"""Stage DVC — Le classifieur est-il moins bon avec les masks du U-Net ?
+"""Stage DVC — Au test, le classifieur est-il moins bon avec les masks du U-Net ?
 
-Il est entraîné avec les masks du dataset, mais l'API n'en a pas et utilise ceux du U-Net.
-On évalue le même classifieur sur les mêmes images de test avec les deux sources.
+L'API n'a pas de masks du dataset et utilise ceux du U-Net final. On teste le même
+classifieur, sur les mêmes images de test, avec les deux sources de masks. Les masks de son
+entraînement (preprocess.train_masks) ne changent pas.
 
-Lit  : data/augmented/test + data/models/{classification,segmentation}.keras
+Lit  : data/augmented/test + data/predicted_masks/test + data/models/classification.keras
 Écrit: outputs/mask_comparison.json
 """
 import json
@@ -19,13 +20,13 @@ from sklearn.metrics import f1_score, recall_score
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from ds_covid.mask_prediction import predict_masks  # noqa: E402
 from ds_covid.normalization import to_classifier_input  # noqa: E402
 from ds_covid.paths import (  # noqa: E402
     AUGMENTED_DIR,
     MODELS_DIR,
     OUTPUTS_DIR,
     PARAMS_FILE,
+    PREDICTED_MASKS_DIR,
 )
 from ds_covid.preprocessing import apply_pipeline  # noqa: E402
 from ds_covid.segmentation import collect_pairs  # noqa: E402
@@ -108,23 +109,23 @@ def compare(truth: np.ndarray, dataset: np.ndarray, unet: np.ndarray, classes: d
 
 
 def main() -> None:
-    params = yaml.safe_load(PARAMS_FILE.read_text(encoding="utf-8"))
-    prep, seg_params = params["preprocess"], params["segmentation"]
+    prep = yaml.safe_load(PARAMS_FILE.read_text(encoding="utf-8"))["preprocess"]
     classes = prep["classes"]
     classifier = tf.keras.models.load_model(MODELS_DIR / "classification.keras", compile=False)
-    unet = tf.keras.models.load_model(MODELS_DIR / "segmentation.keras", compile=False)
 
     image_paths, mask_paths = collect_pairs(AUGMENTED_DIR / "test", classes)
+    predicted_paths = [PREDICTED_MASKS_DIR / "test" / p.parent.parent.name / p.name for p in image_paths]
     truth = np.array([classes[p.parent.parent.name] for p in image_paths])
     print(f"[INFO] Comparaison des masks sur {len(truth)} images", flush=True)
 
     with_dataset, with_unet = [], []
     for start in range(0, len(truth), BATCH_SIZE):
         batch = slice(start, start + BATCH_SIZE)
-        images = [cv2.imread(str(p), cv2.IMREAD_GRAYSCALE) for p in image_paths[batch]]
-        masks = [cv2.imread(str(p), cv2.IMREAD_GRAYSCALE) for p in mask_paths[batch]]
+        images, masks, predicted_masks = (
+            [cv2.imread(str(p), cv2.IMREAD_GRAYSCALE) for p in paths[batch]]
+            for paths in (image_paths, mask_paths, predicted_paths)
+        )
         with_dataset.append(classify(classifier, images, masks, prep))
-        predicted_masks = predict_masks(unet, images, prep["img_size"][0], seg_params)
         with_unet.append(classify(classifier, images, predicted_masks, prep))
 
     result = compare(truth, np.concatenate(with_dataset), np.concatenate(with_unet), classes)

@@ -17,6 +17,10 @@ preprocess:
   test_split: 0.2                # part réservée au test, prélevée avant augmentation — utilisé par augment.py
   random_seed: 42                # seed du split train/test (augment.py), du split train/val et des entraînements
   masking: true                 # applique le mask de segmentation des poumons
+  # Masks utilisés pour ENTRAÎNER le classifieur : "unet" (2 U-Nets auxiliaires, environ 2 h 20 de
+  # plus) ou "dataset". Au TEST, ce sont toujours ceux du U-Net final, comme dans l'API.
+  # (docs/experiments/2026-12-27-classifier-training-masks.md)
+  train_masks: unet
   cropping: true                 # recadre + padde sur la région des poumons (nécessite masking)
   clahe: true                    # améliore le contraste local (CLAHE)
   clahe_clip_limit: 2.0           # limite de contraste CLAHE (plus haut = plus de contraste, plus de bruit amplifié)

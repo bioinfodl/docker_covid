@@ -1,14 +1,13 @@
 """Experiment — Should the classifier be trained on the masks of the U-Net?
 
-The API cuts the lungs with the masks of the U-Net, the pipeline trains the classifier with
-those of the dataset. A U-Net draws better masks on images it has learnt than on new ones,
-so the training images are cut in two halves: each half gets its masks from a U-Net trained
-on the other one. The test images get theirs from the U-Net of the pipeline, as in the API.
+The API cuts the lungs with the masks of the U-Net. The classifier is trained with each
+source of training masks (dataset, or auxiliary U-Nets), with several seeds. Every
+classifier is tested with U-Net masks, as in the API.
 
-The classifier is then trained with each source of masks, with several seeds, and always
-scored with U-Net masks. Run after `dvc repro`; the models of the pipeline are not touched.
+Run after `dvc repro` with preprocess.train_masks: unet, whose predicted masks are reused.
+The models of the pipeline are not touched.
 
-Reads : data/augmented/, data/processed/, data/models/segmentation.keras
+Reads : data/augmented/, data/predicted_masks/
 Writes: outputs/train_masks_comparison.json and outputs/train_masks_comparison/<run>/
 
 Finished trainings are kept: after an interruption, run it again to continue.
@@ -17,15 +16,12 @@ import argparse
 import json
 import shutil
 import sys
-from concurrent.futures import ProcessPoolExecutor
 from functools import partial
-from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
 import yaml
 from numpy.lib.format import open_memmap
-from sklearn.model_selection import train_test_split
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
@@ -34,37 +30,24 @@ from ds_covid.experiments import (  # noqa: E402
     run_on_free_gpus,
     run_scripts,
 )
-from ds_covid.mask_prediction import write_masks  # noqa: E402
 from ds_covid.paths import (  # noqa: E402
     AUGMENTED_DIR,
     CHECKPOINTS_DIR,
     DATA_DIR,
-    MODELS_DIR,
     OUTPUTS_DIR,
     PARAMS_FILE,
-    PROCESSED_DIR,
-    SEGMENTATION_DIR,
+    PREDICTED_MASKS_DIR,
 )
-from ds_covid.splitting import sample_id, source_id, split_by_source  # noqa: E402
+from ds_covid.splitting import split_by_source  # noqa: E402
 
 WORK_DIR = DATA_DIR / "experiments" / "train_masks"
 RUNS_DIR = OUTPUTS_DIR / "train_masks_comparison"
 REPORT_FILE = OUTPUTS_DIR / "train_masks_comparison.json"
-UNET_MODEL, REPORT = "segmentation.keras", "evaluation_report.json"
+REPORT = "evaluation_report.json"
 DATASET, UNET = "dataset", "unet"
 SEEDS = (42, 43, 44)
 MAX_ACCURACY_LOSS = 0.01
 COPY_CHUNK = 256
-
-
-def split_halves(ids: list[str], seed: int) -> tuple[set[str], set[str]]:
-    """Cut samples in two halves, stratified by class, variants of an image together."""
-    sources = sorted({source_id(i) for i in ids})
-    classes = [s.split("/", 1)[0] for s in sources]
-    first, _ = train_test_split(sources, test_size=0.5, stratify=classes, random_state=seed)
-    in_first = set(first)
-    half = {i for i in ids if source_id(i) in in_first}
-    return half, set(ids) - half
 
 
 def copy_rows(source: Path, target: Path, rows: np.ndarray) -> None:
@@ -101,61 +84,16 @@ def start_run(name: str, params: dict, result: Path) -> Path:
     return params_file
 
 
-def train_unet(name: str, params: dict, half: set[str]) -> int:
-    """Train a U-Net on one half of the training images, on every GPU, like the real one."""
+def preprocess_source(source: str, params: dict) -> int:
+    """Run preprocess.py with one source of training masks. The test always gets U-Net masks."""
+    name = f"preprocess-{source}"
     outputs, data = RUNS_DIR / name, WORK_DIR / name
-    model = outputs / UNET_MODEL
-    if is_done(model, params):
-        print(f"[INFO] {name} : déjà fait", flush=True)
-        return 0
-    params_file = start_run(name, params, model)
-    rows = np.flatnonzero(np.isin(np.load(SEGMENTATION_DIR / "ids_train.npy"), sorted(half)))
-    for file in ("X_train.npy", "M_train.npy", "ids_train.npy"):
-        copy_rows(SEGMENTATION_DIR / file, data / "processed/segmentation" / file, rows)
+    params = params | {"preprocess": params["preprocess"] | {"train_masks": source}}
+    params_file = start_run(name, params, outputs / "preprocess_stats.json")
+    link(data / "augmented", AUGMENTED_DIR)
+    link(data / "predicted_masks", PREDICTED_MASKS_DIR)
     env = isolated_env(params_file, data, outputs, CHECKPOINTS_DIR / "train_masks" / name)
-    code = run_scripts(name, [("train_segmentation.py", env)], data / "run.log")
-    if code == 0:
-        # With the outputs, which are kept when the session ends
-        partial_copy = model.with_suffix(".tmp")
-        shutil.copyfile(data / "models" / UNET_MODEL, partial_copy)
-        partial_copy.replace(model)
-    return code
-
-
-def predict_all_masks(halves: tuple[set[str], set[str]], params: dict) -> None:
-    """Write data/augmented again with U-Net masks, never from a U-Net that learnt the image."""
-    augmented = WORK_DIR / "unet_masks" / "augmented"
-    paths = {split: [] for split in ("train", "test")}
-    for split, found in paths.items():
-        for name in params["preprocess"]["classes"]:
-            images = augmented / split / name / "images"
-            link(images, AUGMENTED_DIR / split / name / "images")
-            (images.parent / "masks").mkdir(exist_ok=True)
-            found.extend(sorted(images.glob("*.png")))
-
-    first, second = halves
-    jobs = [
-        (RUNS_DIR / "unet-1" / UNET_MODEL, [p for p in paths["train"] if sample_id(p) in second]),
-        (RUNS_DIR / "unet-2" / UNET_MODEL, [p for p in paths["train"] if sample_id(p) in first]),
-        (MODELS_DIR / UNET_MODEL, paths["test"]),
-    ]
-    # In another process: TensorFlow only gives the GPU memory back when its process ends,
-    # and the classifiers need it next.
-    with ProcessPoolExecutor(1, mp_context=get_context("spawn")) as pool:
-        for model, images in jobs:
-            masks = [p.parent.parent / "masks" / p.name for p in images]
-            print(f"[INFO] {len(images)} masks prédits par {model}", flush=True)
-            pool.submit(
-                write_masks, model, images, masks, params["preprocess"]["img_size"][0], params["segmentation"]
-            ).result()
-
-
-def preprocess_unet_masks() -> int:
-    """Run preprocess.py on the images with U-Net masks."""
-    data, outputs = WORK_DIR / "unet_masks", RUNS_DIR / "unet_masks"
-    outputs.mkdir(parents=True, exist_ok=True)
-    env = isolated_env(PARAMS_FILE, data, outputs, CHECKPOINTS_DIR / "train_masks" / "unet_masks")
-    return run_scripts("unet_masks", [("preprocess.py", env)], data / "run.log")
+    return run_scripts(name, [("preprocess.py", env)], data / "run.log")
 
 
 def align_sources() -> int:
@@ -164,7 +102,7 @@ def align_sources() -> int:
     An empty U-Net mask drops its image. With other ids, the same seed would give the two
     classifiers different validation images.
     """
-    folders = {DATASET: PROCESSED_DIR, UNET: WORK_DIR / "unet_masks" / "processed"}
+    folders = {source: WORK_DIR / f"preprocess-{source}" / "processed" for source in (DATASET, UNET)}
     ids = {source: np.load(folder / "ids_train.npy") for source, folder in folders.items()}
     common = np.intersect1d(ids[DATASET], ids[UNET])
     for source, folder in folders.items():
@@ -213,7 +151,7 @@ def train_classifier(source: str, seed: int, params: dict, gpu: str) -> int:
     checkpoints = CHECKPOINTS_DIR / "train_masks" / name
     gpu_env = {"CUDA_VISIBLE_DEVICES": gpu}
     steps = [("train.py", isolated_env(params_file, data, outputs, checkpoints) | gpu_env)]
-    test_sets = {"val": WORK_DIR / f"val-{seed}", "test": WORK_DIR / "unet_masks" / "processed"}
+    test_sets = {"val": WORK_DIR / f"val-{seed}", "test": WORK_DIR / "preprocess-unet" / "processed"}
     for split, images in test_sets.items():
         link(data / split / "processed", images)
         link(data / split / "models", data / "models")
@@ -221,6 +159,8 @@ def train_classifier(source: str, seed: int, params: dict, gpu: str) -> int:
         steps.append(("evaluate.py", env | gpu_env))
     code = run_scripts(name, steps, data / "run.log")
     if code == 0:
+        # With the outputs, which are kept when the session ends
+        shutil.copyfile(data / "models/classification.keras", outputs / "classification.keras")
         # Written last: its presence means that the run is complete
         content = {split: read_scores(outputs / split / REPORT) for split in test_sets}
         content["epochs"] = json.loads((outputs / "metrics.json").read_text(encoding="utf-8"))["epochs"]
@@ -265,18 +205,12 @@ def stop_on_failure(code: int) -> None:
 
 
 def main(seeds: tuple[int, ...] = SEEDS) -> None:
-    """Train both U-Nets, predict the masks, train the classifiers, write the comparison."""
+    """Preprocess with both sources of training masks, train the classifiers, compare them."""
     params = yaml.safe_load(PARAMS_FILE.read_text(encoding="utf-8"))
-    ids = [
-        sample_id(path) for name in params["preprocess"]["classes"]
-        for path in sorted((AUGMENTED_DIR / "train" / name / "images").glob("*.png"))
-    ]
-    halves = split_halves(ids, params["preprocess"]["random_seed"])
-    for number, half in enumerate(halves, start=1):
-        stop_on_failure(train_unet(f"unet-{number}", params, half))
-
-    predict_all_masks(halves, params)
-    stop_on_failure(preprocess_unet_masks())
+    if params["preprocess"]["train_masks"] != UNET:
+        sys.exit("[ERREUR] Lancer d'abord dvc repro avec preprocess.train_masks: unet")
+    for source in (DATASET, UNET):
+        stop_on_failure(preprocess_source(source, params))
     left_out = align_sources()
     print(f"[INFO] Images d'entraînement écartées des deux côtés : {left_out}", flush=True)
     for seed in seeds:

@@ -38,3 +38,12 @@ def split_by_source(
     )
     in_val = np.isin(sources, val_sources)
     return np.flatnonzero(~in_val), np.flatnonzero(in_val & (ids == sources))
+
+
+def split_halves(ids: Sequence[str], seed: int) -> np.ndarray:
+    """Return 1 or 2 for each sample: its half, stratified by class, variants together."""
+    sources = np.array([source_id(i) for i in ids])
+    unique_sources = np.unique(sources)
+    classes = [s.split("/", 1)[0] for s in unique_sources]
+    first, _ = train_test_split(unique_sources, test_size=0.5, stratify=classes, random_state=seed)
+    return np.where(np.isin(sources, first), 1, 2)

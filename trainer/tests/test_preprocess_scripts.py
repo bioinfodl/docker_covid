@@ -4,6 +4,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -29,9 +30,9 @@ def _make_images(root: Path) -> tuple[list[Path], list[Path]]:
 
 
 def test_classification_drops_failed_image_and_its_label(tmp_path):
-    images, _ = _make_images(tmp_path)
+    images, masks = _make_images(tmp_path)
     kept = preprocess.write_split(
-        images, [0, 1, 2], PARAMS, tmp_path / "X.npy", tmp_path / "y.npy", "t"
+        images, masks, [0, 1, 2], PARAMS, tmp_path / "X.npy", tmp_path / "y.npy", "t"
     )
     x = np.load(tmp_path / "X.npy")
     assert kept == [0, 2]
@@ -47,3 +48,12 @@ def test_segmentation_drops_unreadable_pair(tmp_path):
     )
     assert kept == [0, 1]
     assert len(np.load(tmp_path / "X.npy")) == len(np.load(tmp_path / "M.npy")) == 2
+
+
+def test_masks_come_from_the_requested_source(monkeypatch, tmp_path):
+    monkeypatch.setattr(preprocess, "PREDICTED_MASKS_DIR", tmp_path / "predicted")
+    image = tmp_path / "train/COVID/images/a.png"
+    assert preprocess.list_masks([image], "train", "dataset") == [tmp_path / "train/COVID/masks/a.png"]
+    assert preprocess.list_masks([image], "train", "unet") == [tmp_path / "predicted/train/COVID/a.png"]
+    with pytest.raises(ValueError, match="inconnue"):
+        preprocess.list_masks([image], "train", "Unet")

@@ -22,6 +22,7 @@ RAW_DIR = _from_env("DS_COVID_RAW_DIR", DATA_DIR / "raw" / "COVID-19_Radiography
 AUGMENTED_DIR = DATA_DIR / "augmented"
 PROCESSED_DIR = DATA_DIR / "processed"
 SEGMENTATION_DIR = PROCESSED_DIR / "segmentation"
+PREDICTED_MASKS_DIR = DATA_DIR / "predicted_masks"
 MODELS_DIR = DATA_DIR / "models"
 OUTPUTS_DIR = _from_env("DS_COVID_OUTPUTS_DIR", REPO_ROOT / "outputs")
 CHECKPOINTS_DIR = _from_env("DS_COVID_CHECKPOINTS_DIR", DATA_DIR / "checkpoints")

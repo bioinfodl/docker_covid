@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from ds_covid.mask_prediction import predict_masks
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "trainer" / "scripts"))
@@ -40,7 +41,7 @@ def test_masks_are_those_of_the_segmentation_service():
     image = _image()
     png = service.predict_lung_mask(cv2.imencode(".png", image)[1].tobytes(), 256, 2, 15)
     expected = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_GRAYSCALE)
-    (mask,) = compare_masks.predict_masks(_FakeUnet(), [image], 256, SEG_PARAMS)
+    (mask,) = predict_masks(_FakeUnet(), [image], 256, SEG_PARAMS)
 
     assert mask.any() and not mask[5:12, 5:12].any()
     np.testing.assert_array_equal(mask, expected)

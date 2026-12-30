@@ -3,10 +3,15 @@
 Lit  : data/processed/segmentation/{X,M}_train.npy (re-split en train/val en interne)
 Écrit: data/models/segmentation.keras  +  outputs/segmentation_metrics.json
 
+Avec --half 1 ou 2, entraîne un U-Net auxiliaire sur une moitié des images seulement et
+écrit data/models/mask_unet_N.keras + outputs/mask_unet_N_metrics.json. Il ne sert qu'à
+dessiner les masks d'entraînement de l'autre moitié (predict_masks.py) : ni API, ni Registry.
+
 Entraînement en 2 phases (cf. build_unet) : l'encoder MobileNetV2 pré-entraîné ne doit
 pas être fine-tuné en entier dès le départ avec un LR élevé, sous peine de détruire les
 poids ImageNet (le val_dice s'effondre en 1-2 epochs si on dégèle tout dès le début).
 """
+import argparse
 import json
 import os
 import shutil
@@ -59,11 +64,9 @@ from ds_covid.segmentation import (  # noqa: E402
     dice_coef,
     iou_metric,
 )
-from ds_covid.splitting import split_by_source  # noqa: E402
+from ds_covid.splitting import split_by_source, split_halves  # noqa: E402
 
 PROCESSED = SEGMENTATION_DIR
-METRICS_FILE = OUTPUTS_DIR / "segmentation_metrics.json"
-
 FREEZE, FINE_TUNE = "freeze", "fine_tune"
 
 # Tout ce qui, modifié, rend un checkpoint inutilisable
@@ -81,12 +84,32 @@ def load_params() -> dict:
         return yaml.safe_load(f)
 
 
-def main() -> None:
+def write_metrics(name: str, metrics: dict) -> None:
+    """Écrit les métriques du U-Net dans outputs/."""
+    OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+    with open(OUTPUTS_DIR / f"{name}_metrics.json", "w", encoding="utf-8") as f:
+        json.dump(metrics, f, indent=2)
+
+
+def skip_training(name: str) -> None:
+    """Écrit les sorties attendues par DVC, vides : ce U-Net ne servirait à rien."""
+    print(f"[INFO] {name} inutile (preprocess.train_masks: dataset)", flush=True)
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    (MODELS_DIR / f"{name}.keras").write_bytes(b"")
+    write_metrics(name, {"skipped": True})
+
+
+def main(half: int | None = None) -> None:
+    """Entraîne le U-Net final, ou un U-Net auxiliaire si `half` vaut 1 ou 2."""
     p    = load_params()
     sp   = p["segmentation"]
     mlp  = p["mlflow"]
     prep = p["preprocess"]
     img_h, img_w = prep["img_size"]
+    name = "segmentation" if half is None else f"mask_unet_{half}"
+    if half is not None and prep["train_masks"] == "dataset":
+        skip_training(name)
+        return
 
     # Poids initiaux, dropout et ordre des images. Sur GPU, de très légers écarts restent
     # possibles d'un run à l'autre (certaines opérations n'y sont pas déterministes).
@@ -95,10 +118,15 @@ def main() -> None:
     print("[INFO] Chargement données prétraitées…", flush=True)
     X_train = np.load(PROCESSED / "X_train.npy", mmap_mode="r")
     M_train = np.load(PROCESSED / "M_train.npy", mmap_mode="r")
-    print(f"[INFO] Train (avant split val) = {len(X_train)}", flush=True)
-
     ids = np.load(PROCESSED / "ids_train.npy")
-    idx_train, idx_val = split_by_source(ids, sp["val_split"], prep["random_seed"])
+    rows = np.arange(len(ids))
+    if half is not None:
+        rows = np.flatnonzero(split_halves(ids, prep["random_seed"]) == half)
+    print(f"[INFO] {name} : train (avant split val) = {len(rows)}", flush=True)
+
+    idx_train, idx_val = (
+        rows[side] for side in split_by_source(ids[rows], sp["val_split"], prep["random_seed"])
+    )
     print(f"[INFO] Train={len(idx_train)}  Val={len(idx_val)}", flush=True)
 
     strategy = create_strategy()
@@ -129,11 +157,11 @@ def main() -> None:
     mlflow.set_experiment(mlp["segmentation_experiment_name"])
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    model_path = MODELS_DIR / "segmentation.keras"
+    model_path = MODELS_DIR / f"{name}.keras"
     store = CheckpointStore(
-        CHECKPOINTS_DIR / "segmentation",
+        CHECKPOINTS_DIR / name,
         compute_fingerprint(
-            {"segmentation": sp, "augment": p["augment"], "seed": prep["random_seed"]},
+            {"segmentation": sp, "augment": p["augment"], "seed": prep["random_seed"], "half": half},
             CHECKPOINT_INPUTS,
         ),
     )
@@ -145,6 +173,7 @@ def main() -> None:
         tracking.log_params(flatten_params(p) | {"segmentation.gpus": replicas})
         tracking.log_tags(
             collect_run_tags(PARAMS_FILE, p, mlp["segmentation_model_name"])
+            | {"segmentation.training_half": half or "all"}
         )
         tracking.log_config_artifact(PARAMS_FILE)
 
@@ -246,9 +275,14 @@ def main() -> None:
         # polluer avec un modèle sous-performant. Comparaison à un éventuel modèle déjà en
         # stage "Production" : volontairement hors scope (cf. CHANTIER_INFRA_SERVICES.md #4 —
         # mlflow reste write-only pour l'instant, sujet à trancher séparément).
+        # Un U-Net auxiliaire n'est jamais envoyé à MLflow : seules ses métriques le sont.
         min_val_dice = sp["min_val_dice"]
-        promoted = val_dice >= min_val_dice
-        if promoted:
+        promoted = half is None and val_dice >= min_val_dice
+        if half is not None:
+            if val_dice < min_val_dice:
+                print(f"[WARN] {name} : val_dice={val_dice:.4f} < {min_val_dice:.4f}, "
+                      "les masks d'entraînement du classifieur seront médiocres.", flush=True)
+        elif promoted:
             mlflow.keras.log_model(model, name="model", registered_model_name=mlp["segmentation_model_name"])
         else:
             mlflow.keras.log_model(model, name="model")
@@ -257,7 +291,8 @@ def main() -> None:
                 "modèle NON enregistré dans le Model Registry (reste artefact du run).",
                 flush=True,
             )
-        tracking.log_model(model, "model")
+        if half is None:
+            tracking.log_model(model, "model")
         if promoted:
             tracking.register_model(mlp["segmentation_model_name"])
         mlflow.log_metric("registered", int(promoted))
@@ -271,9 +306,7 @@ def main() -> None:
             "fine_tune_epochs_run": fine_tune_epochs_run,
         }
         tracking.log_metrics(build_final_metrics(metrics))
-        METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(METRICS_FILE, "w", encoding="utf-8") as f:
-            json.dump(metrics, f, indent=2)
+        write_metrics(name, metrics)
 
         store.clear()  # stage terminé : le prochain entraînement repart de zéro
 
@@ -282,4 +315,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Entraînement du U-Net")
+    parser.add_argument("--half", type=int, choices=(1, 2), help="U-Net auxiliaire sur cette moitié des images")
+    main(parser.parse_args().half)

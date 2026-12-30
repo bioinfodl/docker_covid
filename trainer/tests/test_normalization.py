@@ -46,7 +46,7 @@ def _write_pair(root: Path) -> tuple[Path, Path]:
 
 def test_training_batch_is_bit_identical_to_api_input(tmp_path):
     image_path, mask_path = _write_pair(tmp_path)
-    preprocess.write_split([image_path], [0], PARAMS, tmp_path / "X.npy", tmp_path / "y.npy", "t")
+    preprocess.write_split([image_path], [mask_path], [0], PARAMS, tmp_path / "X.npy", tmp_path / "y.npy", "t")
     stored = np.load(tmp_path / "X.npy", mmap_mode="r")
     batch, _ = MemmapSequence(
         stored, np.load(tmp_path / "y.npy"), 1, False, x_transform=to_classifier_input
