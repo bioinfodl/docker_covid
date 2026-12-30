@@ -58,7 +58,7 @@ git log --oneline --since="last friday" --name-only
 |---|---|---|
 | **0** | Aucun re-check | Rapport friday = vérité absolue |
 | **1-3** | `git diff --name-only HEAD~N` → identifier les services touchés → `pylint` ciblé sur ces services uniquement (~2 min) | Vérification légère, ne pas dupliquer friday |
-| **4+** | Lint + quick coverage sur les services touchés uniquement (pas `make quality` global) | Commits significatifs = état potentiellement différent de vendredi |
+| **4+** | Lint + quick coverage sur les services touchés uniquement (pas `make lint-full` ni `make test` complets) | Commits significatifs = état potentiellement différent de vendredi |
 
 **Quick lint ciblé (si N ≥ 1)** — remplacer `SERVICE` par les services concernés :
 
@@ -68,7 +68,7 @@ cd data-service && .venv/bin/python -m pylint src/ --score=yes 2>/dev/null | tai
 cd ../backend && .venv/bin/python -m pylint app/ --score=yes 2>/dev/null | tail -3
 ```
 
-**Ne jamais lancer `make quality` complet dans cette étape.** C'est le domaine de `/friday`.
+**Ne jamais lancer `make lint-full` et `make test` complets dans cette étape.** C'est le domaine de `/friday`.
 
 ---
 
@@ -177,7 +177,7 @@ Structure obligatoire du plan :
 
 ## Ce que ce skill ne fait PAS
 
-- Il ne lance pas `make quality` complet (domaine de `/friday`)
+- Il ne lance pas `make lint-full` ni `make test` complets (domaine de `/friday`)
 - Il ne modifie pas le code — il planifie seulement
 - Il ne commit pas le rapport (vous décidez)
 - Il ne ferme pas les issues du backlog — il indique quoi faire
@@ -192,6 +192,5 @@ Structure obligatoire du plan :
 ## Voir aussi
 
 - Skill : `friday` — audit hebdomadaire de référence
-- Skill : `repo-scan` — santé architecturale (si `/monday` détecte un besoin)
 - Rapport source : `docs/friday-audits/` (dernier fichier)
 - Plan généré : `docs/monday-plans/YYYY-MM-DD.md`

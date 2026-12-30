@@ -44,7 +44,8 @@ Lancer en parallèle :
 
 ```bash
 # Qualité globale — les vrais chiffres de la semaine
-make quality
+make lint-full
+make test
 
 # Activité de la semaine
 git log --oneline --since="last monday" --name-only
@@ -54,7 +55,7 @@ git status --short
 git stash list
 
 # État DVC
-source mlflow-env/bin/activate && dvc status
+dvc-service/.venv/bin/dvc status   # venv créé par make setup-dvc
 ```
 
 Collecter : score lint par service, coverage par service, nombre de commits,
@@ -78,11 +79,10 @@ couvertes par les checks Phase 4 (ruff, tailles de fichier, disables, complexit�
 
 **Fichiers infra qui déclenchent `/production-audit` en plus** :
 - `.github/workflows/` (CI/CD)
-- `Dockerfile*`, `docker-compose*`, `ml-base/`
+- `Dockerfile*`, `docker-compose*`, `infrastructure/docker/base/`
 - `kubernetes/` (ou équivalent manifests de déploiement)
 - `Makefile` (targets déploiement)
 - `.env.example`, `pyproject.toml` (dépendances majeures)
-- `sonar-project.properties`
 
 Appeler les skills appropriés et collecter leurs outputs.
 
@@ -119,15 +119,15 @@ un chemin local (`/home/<user>/...`, `C:\Users\<user>\...`) reste à l'œil nu,
 pas de pattern fiable pour ça sans faux positifs excessifs.
 
 **Revue CVE image de base (cadence ~2 semaines, pas chaque vendredi)** —
-`docs/security/base-image-cve-review.md` tient un tableau « Historique des
-revues ». Comparer la date de la dernière ligne à aujourd'hui :
+`docs/security/base-image-cve-review.md` (à créer lors de la première revue)
+tient un tableau « Historique des revues ». Comparer la date de la dernière ligne à aujourd'hui :
 
 - **< 14 jours** → passer, rien à faire.
 - **≥ 14 jours** → relancer le scan et mettre à jour le tableau :
 
 ```bash
 MSYS_NO_PATHCONV=1 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  aquasec/trivy:latest image --severity CRITICAL,HIGH --format table python:3.12-slim
+  aquasec/trivy:latest image --severity CRITICAL,HIGH --format table python:3.11-slim
 ```
 
 Comparer au relevé précédent dans le fichier, puis :
