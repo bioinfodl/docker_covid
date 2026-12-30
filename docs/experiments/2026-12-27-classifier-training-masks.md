@@ -1,6 +1,6 @@
 # Faut-il entraîner le classifieur sur les masques du U-Net ?
 
-**Statut : prêt à lancer, pas encore mesuré.**
+**Statut : mesuré le 27 décembre 2026, masques du U-Net à adopter pour l'entraînement.**
 
 ## Question
 
@@ -45,4 +45,32 @@ Sinon, on garde l'entraînement actuel. Les scores de test sont notés, mais ne 
 
 ## Résultats
 
-À venir.
+Run Kaggle du 27 décembre 2026, commit `a25785a`, 9 h 31 pipeline compris. Tous les scores sont
+obtenus avec des masques de U-Net.
+
+| | Seed | Rappel COVID, appris sur dataset | Rappel COVID, appris sur U-Net | Accuracy, dataset | Accuracy, U-Net |
+|---|---|---|---|---|---|
+| **Validation** | 42 | 78,6 % | **88,5 %** | 88,2 % | **90,2 %** |
+| | 43 | 73,7 % | **82,3 %** | 88,4 % | **88,8 %** |
+| | 44 | 76,3 % | **88,9 %** | 88,6 % | **89,6 %** |
+| | Moyenne | 76,2 % | **86,6 %** | 88,4 % | **89,5 %** |
+| **Test** | 42 | 79,8 % | **88,8 %** | 89,0 % | **89,7 %** |
+| | 43 | 79,3 % | **85,2 %** | 88,7 % | **88,8 %** |
+| | 44 | 74,3 % | **88,8 %** | 88,0 % | **89,2 %** |
+| | Moyenne | 77,8 % | **87,6 %** | 88,6 % | **89,2 %** |
+
+- **Contrepartie** : sur le test, la précision COVID passe en moyenne de 85,2 à 82,5 %. Le F1
+  macro monte pour les 3 seeds (de 87,7 à 89,1 % en moyenne).
+- **U-Nets auxiliaires** : Dice de 0,974 et 0,975 sur leur validation, contre 0,977 pour celui du
+  pipeline. Apprendre sur la moitié des radios leur coûte donc peu.
+- Aucun masque vide : aucune radio écartée.
+
+## Décision
+
+Selon la règle fixée, **on adopte les masques du U-Net** : le rappel COVID est meilleur pour les
+3 seeds et l'accuracy ne baisse pas. Le test va dans le même sens.
+
+**L'ampleur du gain reste incertaine.** Dans le même run, le classifieur du pipeline, appris sur
+les masques du dataset avec la seed 42 et les mêmes réglages, atteint 87,0 % de rappel COVID avec
+les masques du U-Net, contre 79,8 % pour son équivalent de l'expérience. Celui du 26 décembre
+(`9c8d146`) atteignait 92,4 %. Les dix points de gain moyen sont donc sans doute surestimés.

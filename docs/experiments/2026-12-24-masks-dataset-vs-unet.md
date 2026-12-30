@@ -1,6 +1,7 @@
 # Masques du dataset ou masques du U-Net pour le classifieur ?
 
 **Statut : décidé le 26 décembre 2026, on essaie un entraînement sur les masques du U-Net.**
+Résultat de cet essai : `2026-12-27-classifier-training-masks.md`.
 
 ## Question
 
