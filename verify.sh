@@ -63,7 +63,7 @@ section "US-01 · Repo Git unifié + structure microservices"
 check_file "US-01" "backend/app/"             backend/app
 check_file "US-01" "frontend/"                frontend
 check_file "US-01" "infrastructure/"          infrastructure
-check_file "US-01" "shared/logging_config.py" shared/logging_config.py
+check_file "US-01" "backend/app/logging_config.py" backend/app/logging_config.py
 if git rev-parse --verify origin/main > /dev/null 2>&1; then
   ok "US-01 — Branche main existe"
 else fail "US-01 — Branche main introuvable"; fi
@@ -126,7 +126,8 @@ check_http "US-06" "MLflow UI → 200" "http://localhost:5000" 3
 section "US-07 · Architecture microservices"
 check_file "US-07" "data-service/" data-service
 check_file "US-07" "log-service/"  log-service
-check_file "US-07" "shared/"       shared
+check_file "US-07" "dvc-service/"  dvc-service
+check_file "US-07" "segmentation-service/" segmentation-service
 check_http "US-07" "data-service /health → 200" "$DATA_URL/health"
 check_http "US-07" "log-service /health → 200"  "$LOG_URL/health"
 
@@ -155,7 +156,7 @@ check_file "US-10" "Makefile"                      Makefile
 # ── US-13 ─────────────────────────────────────────────────────────────────────
 section "US-13 · Log-service centralisé"
 check_file "US-13" "log-service/app.py"       log-service/app.py
-check_file "US-13" "shared/logging_config.py" shared/logging_config.py
+check_file "US-13" "backend/app/logging_config.py" backend/app/logging_config.py
 check_http "US-13" "log-service /health → 200" "$LOG_URL/health"
 if ! $NO_DOCKER; then
   ENTRIES=$(curl -sf --max-time 5 "$LOG_URL/v1/logs?limit=1" 2>/dev/null \
