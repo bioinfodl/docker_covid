@@ -1,6 +1,7 @@
 # Faut-il entraîner le classifieur sur les masques du U-Net ?
 
-**Statut : mesuré le 27 décembre 2026, masques du U-Net à adopter pour l'entraînement.**
+**Statut : mesuré le 27 décembre 2026. Le pipeline entraîne maintenant le classifieur avec les
+masques du U-Net.**
 
 ## Question
 
@@ -27,7 +28,7 @@ Fait-il mieux s'il apprend directement sur des masques du U-Net ?
 
 ## Règle de décision, fixée avant les résultats
 
-On adopte les masques du U-Net si, **sur la validation** :
+On adopte les masques du U-Net pour l'entraînement si, **sur la validation** :
 
 - le rappel COVID est meilleur pour les 3 seeds ;
 - et l'accuracy moyenne ne perd pas plus d'un point.
@@ -45,10 +46,11 @@ Sinon, on garde l'entraînement actuel. Les scores de test sont notés, mais ne 
 
 ## Résultats
 
-Run Kaggle du 27 décembre 2026, commit `a25785a`, 9 h 31 pipeline compris. Tous les scores sont
-obtenus avec des masques de U-Net.
+Run Kaggle du 27 décembre 2026, commit `a25785a`, 9 h 31 pipeline compris. À la
+validation comme au test, tous les classifieurs reçoivent des masques de U-Net. Seuls les masques
+d'entraînement changent.
 
-| | Seed | Rappel COVID, appris sur dataset | Rappel COVID, appris sur U-Net | Accuracy, dataset | Accuracy, U-Net |
+| | Seed | Rappel COVID, entraîné sur masques du dataset | Rappel COVID, entraîné sur masques du U-Net | Accuracy, entraîné sur dataset | Accuracy, entraîné sur U-Net |
 |---|---|---|---|---|---|
 | **Validation** | 42 | 78,6 % | **88,5 %** | 88,2 % | **90,2 %** |
 | | 43 | 73,7 % | **82,3 %** | 88,4 % | **88,8 %** |
@@ -67,10 +69,21 @@ obtenus avec des masques de U-Net.
 
 ## Décision
 
-Selon la règle fixée, **on adopte les masques du U-Net** : le rappel COVID est meilleur pour les
+Selon la règle fixée, **on adopte les masques du U-Net pour l'entraînement** : le rappel COVID est meilleur pour les
 3 seeds et l'accuracy ne baisse pas. Le test va dans le même sens.
 
-**L'ampleur du gain reste incertaine.** Dans le même run, le classifieur du pipeline, appris sur
-les masques du dataset avec la seed 42 et les mêmes réglages, atteint 87,0 % de rappel COVID avec
-les masques du U-Net, contre 79,8 % pour son équivalent de l'expérience. Celui du 26 décembre
+**L'ampleur du gain reste incertaine.** Dans le même run, le classifieur du pipeline, entraîné sur
+les masques du dataset avec la seed 42 et les mêmes réglages, atteint 87,0 % de rappel COVID au
+test avec les masques du U-Net, contre 79,8 % pour son équivalent de l'expérience. Celui du 26 décembre
 (`9c8d146`) atteignait 92,4 %. Les dix points de gain moyen sont donc sans doute surestimés.
+
+## Intégration au pipeline (30 décembre 2026)
+
+- `train_mask_unet` entraîne les deux U-Nets auxiliaires, `predict_masks` dessine les masques
+  d'entraînement et de test, `preprocess` les utilise.
+- `preprocess.train_masks: dataset` rétablit l'entraînement sur les masques du dataset. Le test
+  garde dans tous les cas les masques du U-Net final, comme dans l'API.
+- `evaluate` mesure donc maintenant le classifieur dans les conditions de l'API. Son accuracy
+  n'est plus comparable à celle des runs précédents, testés avec les masques du dataset.
+- `compare_train_masks.py` réutilise les masques du pipeline. La version qui a produit ces
+  résultats est au commit `a25785a`.

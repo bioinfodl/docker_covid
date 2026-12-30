@@ -1,4 +1,4 @@
-# Masques du dataset ou masques du U-Net pour le classifieur ?
+# Au test, masques du dataset ou masques du U-Net pour le classifieur ?
 
 **Statut : décidé le 26 décembre 2026, on essaie un entraînement sur les masques du U-Net.**
 Résultat de cet essai : `2026-12-27-classifier-training-masks.md`.
@@ -8,6 +8,9 @@ Résultat de cet essai : `2026-12-27-classifier-training-masks.md`.
 Le classifieur est entraîné sur des radios découpées avec les masques du dataset. En
 production, une radio arrive sans masque : l'API utilise celui que prédit le U-Net. Le
 classifieur perd-il en qualité à cause de cette différence ?
+
+Dans toute cette fiche, le classifieur est **entraîné avec les masques du dataset**. Seuls les
+masques utilisés **au test** changent.
 
 ## Méthode
 
@@ -33,7 +36,7 @@ l'entraînement : ils seraient meilleurs que ceux d'une nouvelle radio.
 
 Run Kaggle de la nuit du 25 au 26 décembre 2026, commit `9c8d146`, 4 235 images de test.
 
-| | Masques du dataset | Masques du U-Net | Écart |
+| | Testé avec les masques du dataset | Testé avec les masques du U-Net | Écart |
 |---|---|---|---|
 | Accuracy | 88,0 % | 88,3 % | +0,3 point |
 | F1 macro | 0,881 | 0,882 | |
@@ -72,7 +75,7 @@ l'entraînement actuel.
 
 Run Kaggle du 26 décembre 2026, commit `fe40af5`, U-Net entraîné sans sa phase 2.
 
-| | Masques du dataset | Masques du U-Net | Écart | p |
+| | Testé avec les masques du dataset | Testé avec les masques du U-Net | Écart | p |
 |---|---|---|---|---|
 | Accuracy | 90,2 % | 89,7 % | −0,4 point | 0,24 |
 | Rappel COVID | 91,2 % | 85,5 % | −5,7 points | 3 × 10⁻⁸ |
@@ -90,7 +93,7 @@ ce même classifieur perd encore 2,2 points (p = 0,01). Voir `2026-12-26-unet-fi
 
 Run Kaggle du 25 décembre 2026, commit `3408fc9`, 4 235 images de test.
 
-| | Masques du dataset | Masques du U-Net |
+| | Testé avec les masques du dataset | Testé avec les masques du U-Net |
 |---|---|---|
 | Accuracy | 83,8 % | 62,2 % |
 | F1 macro | 0,816 | 0,543 |

@@ -31,18 +31,18 @@ Le Dice ne dit pas ce que ces 0,003 changent pour le classifieur. Le run suivant
 (commit `fe40af5`), a un Dice de validation de 0,973 et dure 1 h 33. On croise donc les modèles
 des deux runs sur les 724 radios COVID du test.
 
-| COVID reconnus | Classifieur `9c8d146` | Classifieur `fe40af5` |
+| COVID reconnus au test | Classifieur `9c8d146` | Classifieur `fe40af5` |
 |---|---|---|
-| Masques du dataset | 679 (93,8 %) | 660 (91,2 %) |
-| Masques du U-Net, phases 1 et 2 | 669 (92,4 %) | 644 (89,0 %) |
-| Masques du U-Net, phase 1 seule | 652 (90,1 %) | 619 (85,5 %) |
+| Testé avec les masques du dataset | 679 (93,8 %) | 660 (91,2 %) |
+| Testé avec les masques du U-Net, phases 1 et 2 | 669 (92,4 %) | 644 (89,0 %) |
+| Testé avec les masques du U-Net, phase 1 seule | 652 (90,1 %) | 619 (85,5 %) |
 
 - Sans phase 2, 17 et 25 COVID de moins sont reconnus (McNemar : p = 0,0015 et p = 0,0001).
 - L'accuracy bouge peu : 0,3 point de moins au plus.
 - Les COVID perdus avec le second classifieur ont pourtant de bons masques : Dice moyen de 0,98.
   Le classifieur est donc sensible à de petites différences de contour.
 
-Méthode : les fonctions de `compare_masks.py`, appliquées hors de Kaggle aux modèles des deux
+Les deux classifieurs ont été entraînés avec les masques du dataset. Méthode : les fonctions de `compare_masks.py`, appliquées hors de Kaggle aux modèles des deux
 runs. Les combinaisons déjà évaluées sur Kaggle redonnent exactement les mêmes nombres.
 
 ## Décision
