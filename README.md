@@ -152,7 +152,7 @@ Le pipeline entraîne donc le U-Net et le classifieur, en 10 étapes définies d
 
 | # | Étape | Ce qu'elle fait |
 |---|---|---|
-| 1 | `augment` | Sépare les 21 165 radios en entraînement (80 %) et test (20 %) |
+| 1 | `augment` | Sépare les 21 165 radios en entraînement (80 %) et test (20 %), puis retire de l'entraînement les copies d'une même radio |
 | 2 | `preprocess_segmentation` | Prépare les paires radio / mask du dataset pour les U-Nets |
 | 3 | `train_segmentation` | Entraîne le U-Net final, celui de l'API, sur toutes les radios d'entraînement |
 | 4 | `evaluate_segmentation` | Mesure le U-Net final sur les radios de test |
@@ -207,6 +207,7 @@ dossier `results/` de la sortie.
 | Paramètre | Valeur | Rôle |
 |---|---|---|
 | `preprocess.test_split` | 0.2 | Part des radios réservée au test |
+| `preprocess.duplicate_min_score` | 0.9 | Ressemblance à partir de laquelle deux radios sont des copies |
 | `preprocess.train_masks` | `unet` | Masks d'**entraînement** du classifieur : `unet` ou `dataset` |
 | `train.epochs` | 30 | Maximum ; arrêt après 10 epochs sans progrès |
 | `train.views_per_epoch` | 4 | Passages de chaque radio par epoch, chacun transformé différemment |
@@ -226,6 +227,7 @@ dossier `results/` de la sortie.
 | `segmentation_evaluation_report.json` | U-Net final : scores au test |
 | `mask_unet_1_metrics.json`, `mask_unet_2_metrics.json` | U-Nets auxiliaires : scores de validation |
 | `augment_stats.json`, `preprocess_stats.json`, `preprocess_segmentation_stats.json` | Nombre d'images par étape |
+| `removed_copies.txt` | Radios retirées de l'entraînement car présentes ailleurs |
 
 ```bash
 dvc metrics show   # affiche les métriques

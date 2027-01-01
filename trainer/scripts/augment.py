@@ -1,13 +1,17 @@
 """Stage DVC 1/4 — Split train/test + data augmentation.
 
 Lit  : data/raw/COVID-19_Radiography_Dataset/{classe}/{images,masks}/
-Écrit: data/augmented/{train,test}/{classe}/{images,masks}/
+Écrit: data/augmented/{train,test}/{classe}/{images,masks}/ + outputs/removed_copies.txt
 
 Le split train/test est fait ICI, sur les images brutes, avant toute
 augmentation — seul le train est augmenté (original + variantes), le test
 ne contient que les originaux. Sinon une image et sa variante augmentée
 (quasi-identiques) pourraient se retrouver de part et d'autre du split,
 et le modèle "reconnaîtrait" en test des quasi-doublons vus à l'entraînement.
+
+Même raison pour les radios que le dataset contient en plusieurs copies : l'entraînement n'en
+garde qu'une, ou aucune si le test en a une. Le test n'est pas modifié.
+(docs/experiments/2027-01-01-duplicates.md)
 """
 import json
 import sys
@@ -24,15 +28,18 @@ REPO_ROOT = TRAINER_ROOT.parent
 sys.path.insert(0, str(TRAINER_ROOT / "src"))
 
 from ds_covid.augmentation import augment_pair  # noqa: E402
+from ds_covid.duplicates import find_training_copies  # noqa: E402
 from ds_covid.paths import (  # noqa: E402
     AUGMENTED_DIR,
     OUTPUTS_DIR,
     PARAMS_FILE,
     RAW_DIR,
 )
+from ds_covid.splitting import sample_id  # noqa: E402
 
 OUT_DIR = AUGMENTED_DIR
 STATS_FILE = OUTPUTS_DIR / "augment_stats.json"
+REMOVED_FILE = OUTPUTS_DIR / "removed_copies.txt"
 
 
 def load_params() -> dict:
@@ -56,6 +63,38 @@ def write_pair(img_path: Path, mask_path: Path, out_images_dir: Path, out_masks_
     return img, mask
 
 
+def split_dataset(prep_params: dict) -> dict[str, tuple[list[Path], list[Path]]]:
+    """Sépare les images brutes de chaque classe en (train, test)."""
+    max_samples = prep_params["max_samples_per_class"]
+    if max_samples is not None and max_samples <= 0:
+        raise ValueError("preprocess.max_samples_per_class must be null/None or a positive integer")
+    split = {}
+    for class_name in prep_params["classes"]:
+        images_dir = RAW_DIR / class_name / "images"
+        if not images_dir.exists():
+            print(f"[WARN] Dossier absent : {images_dir}", flush=True)
+            continue
+        files = sorted(images_dir.glob("*.png"))[:max_samples]
+        split[class_name] = tuple(train_test_split(
+            files, test_size=prep_params["test_split"], random_state=prep_params["random_seed"]
+        ))
+    return split
+
+
+def remove_copies(split: dict, min_score: float | None) -> tuple[dict, list[Path]]:
+    """Écarte du train les copies d'une même radio. Renvoie le split corrigé et les fichiers écartés."""
+    if min_score is None:
+        return split, []
+    train = [f for files, _ in split.values() for f in files]
+    test = [f for _, files in split.values() for f in files]
+    copies = find_training_copies(train, test, min_score)
+    kept = {
+        name: ([f for f in files if f not in copies], test_files)
+        for name, (files, test_files) in split.items()
+    }
+    return kept, [f for f in train if f in copies]
+
+
 def main() -> None:
     aug_params, prep_params = load_params()
     variants = aug_params["variants_per_image"]
@@ -66,29 +105,15 @@ def main() -> None:
     seed = aug_params["random_seed"]
 
     classes = prep_params["classes"]
-    max_samples_per_class = prep_params["max_samples_per_class"]
-    if max_samples_per_class is not None and max_samples_per_class <= 0:
-        raise ValueError("preprocess.max_samples_per_class must be null/None or a positive integer")
-    test_split = prep_params["test_split"]
-    split_seed = prep_params["random_seed"]
-
     print("[INFO] Split train/test + augmentation démarrés", flush=True)
     counts = {"train": {}, "test": {}}
 
-    for class_name, class_label in classes.items():
-        images_dir = RAW_DIR / class_name / "images"
+    split, removed = remove_copies(split_dataset(prep_params), prep_params["duplicate_min_score"])
+    print(f"[INFO] {len(removed)} copies écartées du train", flush=True)
+
+    for class_name, (train_files, test_files) in split.items():
+        class_label = classes[class_name]
         masks_dir = RAW_DIR / class_name / "masks"
-        if not images_dir.exists():
-            print(f"[WARN] Dossier absent : {images_dir}", flush=True)
-            continue
-
-        files = sorted(images_dir.glob("*.png"))
-        if max_samples_per_class is not None:
-            files = files[:max_samples_per_class]
-
-        train_files, test_files = train_test_split(
-            files, test_size=test_split, random_state=split_seed
-        )
         print(f"[INFO] {class_name} : {len(train_files)} train / {len(test_files)} test (avant augmentation)", flush=True)
 
         # --- Test : originaux uniquement, jamais augmentés ---
@@ -140,11 +165,13 @@ def main() -> None:
         "test_total": sum(counts["test"].values()),
         "train_per_class": counts["train"],
         "test_per_class": counts["test"],
+        "removed_train_copies": len(removed),
         "variants_per_image": variants,
     }
     STATS_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(STATS_FILE, "w", encoding="utf-8") as f:
         json.dump(stats, f, indent=2)
+    REMOVED_FILE.write_text("".join(f"{sample_id(f)}\n" for f in removed), encoding="utf-8")
 
     print(f"[INFO] Train={stats['train_total']}  Test={stats['test_total']}", flush=True)
     print(f"[INFO] Sauvegardé dans {OUT_DIR}", flush=True)

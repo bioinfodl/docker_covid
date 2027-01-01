@@ -1,6 +1,7 @@
 # Y a-t-il les mêmes radios à l'entraînement et au test ?
 
-**Statut : mesuré le 1er janvier 2027. Oui, surtout pour le COVID. Correction à décider.**
+**Statut : mesuré le 1er janvier 2027. Oui, surtout pour le COVID. L'étape `augment`
+retire maintenant ces copies de l'entraînement.**
 
 ## Question
 
@@ -51,4 +52,16 @@ méthodes testées sur les mêmes radios. Leurs scores sont seulement un peu opt
 
 - Les copies retournées, tournées ou très recadrées ne sont pas détectées.
 - Deux radios différentes d'un même patient non plus, et le dataset ne permet pas de les relier.
-- La séparation entraînement / validation a le même défaut. Il n'a pas été chiffré.
+- La séparation entraînement / validation avait le même défaut. Il n'a pas été chiffré.
+
+## Décision
+
+**Chaque radio n'est apprise qu'une fois.** L'entraînement garde une seule copie par groupe, ou
+aucune si le test en a une (`preprocess.duplicate_min_score: 0.9`).
+
+- 262 radios sont retirées de l'entraînement : 254 COVID, 7 Viral Pneumonia et 1 Normal. Il en
+  reste 16 668.
+- Revoir la même radio n'apprend rien de plus : cela lui donne seulement plus de poids.
+- Les copies trouvées ne peuvent plus être à la fois à l'entraînement et à la validation, ni dans
+  les deux moitiés des U-Nets auxiliaires.
+- Le test garde les mêmes 4 235 radios, dont 12 copies en trop, pour rester comparable.

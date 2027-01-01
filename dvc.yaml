@@ -5,6 +5,8 @@ stages:
     deps:
       - trainer/scripts/augment.py
       - trainer/src/ds_covid/augmentation.py
+      - trainer/src/ds_covid/duplicates.py
+      - trainer/src/ds_covid/splitting.py
       - data/raw
     params:
       - params.yaml:
@@ -12,9 +14,12 @@ stages:
           - preprocess.classes
           - preprocess.max_samples_per_class
           - preprocess.test_split
+          - preprocess.duplicate_min_score
           - preprocess.random_seed
     outs:
       - data/augmented
+      - outputs/removed_copies.txt:
+          cache: false
     metrics:
       - outputs/augment_stats.json:
           cache: false

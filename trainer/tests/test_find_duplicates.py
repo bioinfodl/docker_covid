@@ -1,4 +1,4 @@
-"""Search for copies of an X-ray across the train/test split."""
+"""Copies of an X-ray: report them, and keep a single one for training."""
 import csv
 import json
 import sys
@@ -7,9 +7,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from ds_covid.duplicates import select_copies
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+import augment  # noqa: E402
 import find_duplicates  # noqa: E402
 
 
@@ -75,3 +77,30 @@ def test_missing_dataset_is_an_error(tmp_path, monkeypatch):
     monkeypatch.setattr(find_duplicates, "AUGMENTED_DIR", tmp_path)
     with pytest.raises(FileNotFoundError, match="augment.py"):
         find_duplicates.main()
+
+
+def test_one_copy_is_kept_for_training_and_none_if_the_test_has_one():
+    # 0-1-2 are copies, all in training | 3-4 too, but 4 is in the test | 5-6 both in the test
+    is_test = [False, False, False, False, True, True, True, False]
+    pairs = [(1, 2, 0.95), (0, 2, 1.0), (3, 4, 0.9), (5, 6, 1.0)]
+    assert select_copies(pairs, is_test) == [1, 2, 3]
+
+
+def test_augment_leaves_training_copies_out(tmp_path, monkeypatch):
+    raw = tmp_path / "raw" / "COVID" / "images"
+    raw.mkdir(parents=True)
+    for i in range(20):  # each X-ray is there twice
+        cv2.imwrite(str(raw / f"COVID-{i}.png"), make_xray(i % 10))
+    monkeypatch.setattr(augment, "RAW_DIR", tmp_path / "raw")
+    params = {
+        "classes": {"COVID": 0}, "max_samples_per_class": None, "test_split": 0.2, "random_seed": 0,
+    }
+    before = augment.split_dataset(params)
+    after, removed = augment.remove_copies(before, 0.9)
+    train, test = after["COVID"]
+    assert test == before["COVID"][1]
+    assert sorted([*train, *removed]) == sorted(before["COVID"][0])
+    pixels = [cv2.imread(str(f)).tobytes() for f in train]
+    assert len(set(pixels)) == len(pixels)
+    assert not set(pixels) & {cv2.imread(str(f)).tobytes() for f in test}
+    assert augment.remove_copies(before, None) == (before, [])

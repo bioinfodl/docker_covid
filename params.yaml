@@ -16,6 +16,10 @@ preprocess:
   max_samples_per_class: null  # limite par classe sur les images BRUTES (null = toutes) — utilisé par augment.py
   test_split: 0.2                # part réservée au test, prélevée avant augmentation — utilisé par augment.py
   random_seed: 42                # seed du split train/test (augment.py), du split train/val et des entraînements
+  # Une radio présente plusieurs fois dans le dataset ne reste qu'une fois à l'ENTRAÎNEMENT, et
+  # aucune si le test l'a déjà. Ressemblance à partir de laquelle deux radios sont des copies
+  # (1 = identiques ; null = ne rien retirer). Cf. docs/experiments/2027-01-01-duplicates.md
+  duplicate_min_score: 0.9
   masking: true                 # applique le mask de segmentation des poumons
   # Masks utilisés pour ENTRAÎNER le classifieur : "unet" (2 U-Nets auxiliaires, environ 2 h 20 de
   # plus) ou "dataset". Au TEST, ce sont toujours ceux du U-Net final, comme dans l'API.
