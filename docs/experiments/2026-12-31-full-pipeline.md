@@ -49,8 +49,8 @@ c'était le but du changement.
 - **Un seul entraînement.** Dans l'expérience du 27 décembre, la même méthode et la même seed
   donnaient 89,7 % d'accuracy et 88,8 % de rappel COVID au test. Un écart d'environ un point entre
   deux runs peut donc venir du hasard.
-- **Doublons non vérifiés** entre entraînement et test : s'il y en a, ces scores sont trop
-  optimistes.
+- **Doublons** : 88 radios de test ont une copie à l'entraînement, dont 87 COVID. Sans elles, le
+  rappel COVID serait d'au moins 87,1 % (`2027-01-01-duplicates.md`).
 - **Version du dataset.** Le dataset public de Kaggle a l'empreinte `050075f5…`, celle de
   `data/raw.dvc` en avril 2026. La version actuelle (`a918294d…`) compte 20 fichiers de plus, dont
   le contenu n'a pas été examiné. Le nombre de radios est le même : 21 165.

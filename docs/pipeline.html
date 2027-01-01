@@ -239,7 +239,7 @@ ol{counter-reset:s;list-style:none;padding:0!important;margin:26px 0;display:gri
 
 <section class="band film" id="limites"><h2>Ce que ces scores ne prouvent pas</h2><div class="two" style="margin-top:26px">
 <div><h3>Pas une validation clinique</h3><p>Les images viennent de sources différentes selon les classes. Le modèle peut en partie reconnaître la source plutôt que la maladie. Le masquage réduit ce risque sans l'éliminer ; il faudrait un test sur un dataset externe.</p></div>
-<div><h3>Séparation par image, pas par patient</h3><p>Le code ne connaît pas l'identité des patients. Deux radios d'une même personne peuvent se trouver dans l'entraînement et le test.</p></div>
+<div><h3>Séparation par image, pas par patient</h3><p>Le code ne connaît pas l'identité des patients. Deux radios d'une même personne peuvent se trouver dans l'entraînement et le test. De plus, 88 radios de test ont une copie à l'entraînement, dont 87 COVID. Sans elles, le rappel COVID au test serait d'au moins 87,1 %, au lieu de 88,7 %.</p></div>
 <div><h3>Précision limitée du score</h3><p>Pour une accuracy de 90 % sur 4 235 images, l'incertitude est d'environ ± 1 point ; pour le rappel COVID, mesuré sur 724 images, d'environ ± 2 points. Relancer le même entraînement peut déplacer le score de plusieurs points, et chaque run n'en compte qu'un.</p></div>
 <div><h3>Reproductible, mais pas au bit près</h3><p>Les tirages sont fixés par une seed. De légers écarts restent possibles sur GPU, et une reprise après interruption ne rejoue pas exactement les mêmes tirages.</p></div></div></section>
 
