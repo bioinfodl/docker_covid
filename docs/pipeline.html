@@ -100,7 +100,11 @@ ol{counter-reset:s;list-style:none;padding:0!important;margin:26px 0;display:gri
 <div><p class="big">89,2 %</p><p><b>De bonnes réponses au test</b>Contre 88,6 % après un entraînement avec les masques du dataset.</p></div>
 <div><p class="big">18 %</p><p><b>De fausses alertes parmi les réponses COVID</b>C'est la contrepartie : 15 % après un entraînement avec les masques du dataset.</p></div>
 <div><p class="big">0,98</p><p><b>Dice du U-Net au test, masque nettoyé</b>1 serait un recouvrement parfait.</p></div></div>
-<p class="src" style="margin:0 auto">Moyennes de trois entraînements par méthode, sur 4 235 radios de test. Run Kaggle du 27 décembre 2026, commit <code>a25785a</code>. Ces scores viennent de l'expérience : le pipeline modifié n'a pas encore tourné en entier.</p></section>
+<p class="src" style="margin:0 auto">Moyennes de trois entraînements par méthode, sur 4 235 radios de test. Run Kaggle du 27 décembre 2026, commit <code>a25785a</code>. Ces scores viennent de l'expérience.</p>
+<h3 class="sub">Le pipeline complet confirme ce niveau</h3>
+<p>Le run du 31 décembre a entraîné le classifieur avec les masques des U-Nets auxiliaires, puis l'a testé avec ceux du U-Net final : 91,0 % de bonnes réponses, 88,7 % des COVID reconnus et 13 % de fausses alertes parmi les réponses COVID.</p>
+<p>Testé avec les masques du dataset, ce même classifieur reconnaît 89,1 % des COVID. Le type de masque au test ne change donc presque plus ce résultat. C'est un seul entraînement : un écart d'environ un point peut venir du hasard.</p>
+<p class="src">Run Kaggle du 31 décembre 2026, commit <code>d00ad4e</code>, 6 h 39. <code>docs/experiments/2026-12-31-full-pipeline.md</code></p></section>
 
 <section class="band film"><h2>Les contours du U-Net suivent presque ceux du dataset</h2>
 <p>Dice et IoU mesurent le recouvrement entre le masque prédit et celui du dataset. Voici la première radio de test de chaque classe, dans l'ordre du tirage. Aucun U-Net n'a vu ces radios à l'entraînement.</p>
