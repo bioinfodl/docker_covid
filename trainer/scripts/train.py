@@ -1,4 +1,4 @@
-"""Stage DVC 3/4 — Entraînement CNN + tracking MLflow.
+"""Stage DVC `train` — Entraînement du classifieur + tracking MLflow.
 
 Lit  : data/processed/{X,y}_train.npy (re-split en train/val en interne)
 Écrit: data/models/classification.keras  +  outputs/metrics.json
@@ -6,7 +6,9 @@ Lit  : data/processed/{X,y}_train.npy (re-split en train/val en interne)
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 import mlflow
 import mlflow.keras
@@ -41,7 +43,14 @@ from ds_covid.mlflow_utils import (  # noqa: E402
     collect_run_tags,
     flatten_params,
 )
-from ds_covid.models import build_cnn  # noqa: E402
+from ds_covid.models import (  # noqa: E402
+    CNN,
+    INCEPTION_V3,
+    build_cnn,
+    build_inception,
+    compile_classifier,
+    set_base_trainable,
+)
 from ds_covid.normalization import to_classifier_input  # noqa: E402
 from ds_covid.paths import (  # noqa: E402
     CHECKPOINTS_DIR,
@@ -67,6 +76,52 @@ CHECKPOINT_INPUTS = [
 def load_params() -> dict:
     with open(PARAMS_FILE, encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+class Phase(NamedTuple):
+    """One call to fit(): the pretrained classifier needs two of them."""
+
+    name: str
+    epochs: int
+    learning_rate: float
+    train_base: bool = True
+
+
+def build_classifier(tp: dict, input_shape: tuple) -> tuple[tf.keras.Model, tf.keras.Model | None, list[Phase]]:
+    """Return the model, its pretrained part (None for the CNN) and its training phases."""
+    if tp["architecture"] == CNN:
+        model = build_cnn(input_shape=input_shape, num_classes=4, learning_rate=tp["learning_rate"])
+        return model, None, [Phase("train", tp["epochs"], tp["learning_rate"])]
+    if tp["architecture"] == INCEPTION_V3:
+        pre = tp["pretrained"]
+        model, base = build_inception(input_shape=input_shape, num_classes=4, weights=pre["weights"])
+        return model, base, [
+            Phase("head", pre["head_epochs"], pre["head_lr"], train_base=False),
+            Phase("fine_tune", tp["epochs"], pre["fine_tune_lr"]),
+        ]
+    raise ValueError(f"train.architecture inconnue : {tp['architecture']}")
+
+
+def fit_phases(
+    model: tf.keras.Model, base: tf.keras.Model | None, phases: list[Phase],
+    train_seq: MemmapSequence, val_seq: MemmapSequence, store: CheckpointStore,
+    make_callbacks: Callable[[int], list],
+) -> int:
+    """Run the phases in order, without those a checkpoint has already passed. Returns the epochs run."""
+    epochs_run = 0
+    for i, phase in enumerate(phases):
+        if any(store.in_phase(later.name) for later in phases[i + 1:]):
+            epochs_run = store.meta["extra"]["epochs_before"]
+            continue
+        if base is not None:
+            set_base_trainable(base, phase.train_base)
+            compile_classifier(model, phase.learning_rate)
+        print(f"[INFO] Phase {phase.name} : jusqu'à {phase.epochs} epochs", flush=True)
+        epochs_run += fit_resumable(
+            model, train_seq, val_seq, phase.epochs, make_callbacks(epochs_run), store,
+            phase=phase.name, extra={"epochs_before": epochs_run},
+        )
+    return epochs_run
 
 
 def main() -> None:
@@ -140,22 +195,21 @@ def main() -> None:
         tracking.log_tags(collect_run_tags(PARAMS_FILE, p, mlp["model_name"]))
         tracking.log_config_artifact(PARAMS_FILE)
 
-        model = build_cnn(
-            input_shape=(img_h, img_w, 1), num_classes=4, learning_rate=tp["learning_rate"],
-        )
+        model, base, phases = build_classifier(tp, (img_h, img_w, 1))
 
-        callbacks = [
-            tf.keras.callbacks.EarlyStopping(
-                monitor="val_loss", patience=tp["early_stopping_patience"], restore_best_weights=True
-            ),
-            tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=3, min_lr=1e-6),
-            TqdmCallback(verbose=2),  # 1 barre epoch/epoch (temps écoulé/restant), pas de reset par batch
-            MlflowEpochLogger(mirror=tracking),  # métriques loguées dans les deux MLflow
-        ]
+        def make_callbacks(epochs_before: int) -> list:
+            """Callbacks neufs pour une phase ; la courbe MLflow continue celle d'avant."""
+            return [
+                tf.keras.callbacks.EarlyStopping(
+                    monitor="val_loss", patience=tp["early_stopping_patience"], restore_best_weights=True
+                ),
+                tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=3, min_lr=1e-6),
+                TqdmCallback(verbose=2),  # 1 barre epoch/epoch (temps écoulé/restant), pas de reset par batch
+                # métriques loguées dans les deux MLflow
+                MlflowEpochLogger(step_offset=epochs_before, mirror=tracking),
+            ]
 
-        epochs_run = fit_resumable(
-            model, train_seq, val_seq, tp["epochs"], callbacks, store, phase="train"
-        )
+        epochs_run = fit_phases(model, base, phases, train_seq, val_seq, store, make_callbacks)
 
         # EarlyStopping a restauré les poids de la meilleure epoch : on mesure ce
         # modèle-là, pas la dernière epoch (même principe que train_segmentation.py).

@@ -415,10 +415,10 @@ jobs:
       - name: Run pytest (trainer, unit tests)
         run: |
           pytest trainer/tests/ -c trainer/pytest.ini -v \
-            --ignore=trainer/tests/test_pipeline_e2e.py \
+            --ignore-glob='*_e2e.py' \
             --cov=trainer/src/ds_covid --cov-report=term-missing
 
-  # Pipeline DVC complet sur de fausses images (plus de 5 min) : à part, en parallèle des
+  # Pipeline DVC complet et vrais petits entraînements (8 min environ) : à part, en parallèle des
   # tests unitaires, qui répondent ainsi en une minute environ.
   test_trainer_e2e:
     name: "Test Trainer E2E"
@@ -440,7 +440,7 @@ jobs:
         run: pip install -q --require-hashes -r trainer/requirements-ci.txt
 
       - name: Run pytest (trainer, end-to-end pipeline)
-        run: pytest trainer/tests/test_pipeline_e2e.py -c trainer/pytest.ini -v --durations=5
+        run: pytest trainer/tests/*_e2e.py -c trainer/pytest.ini -v --durations=5
 
   # ── SONARCLOUD ────────────────────────────────────────────────────────────
   sonarcloud:

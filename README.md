@@ -237,6 +237,10 @@ dvc params diff    # compare les paramètres au dernier commit
 Les essais qui ont motivé ces réglages sont décrits dans [`docs/experiments/`](docs/experiments/),
 un fichier daté par expérience.
 
+`train.architecture` choisit le classifieur : `cnn`, celui du pipeline, ou `inception_v3`, pré-entraîné
+sur ImageNet. Ce dernier est à l'essai :
+[comparaison prête, pas encore lancée](docs/experiments/2027-01-01-pretrained-classifier.md).
+
 ---
 
 ## Tests

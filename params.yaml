@@ -38,13 +38,21 @@ preprocess:
     Lung_Opacity: 3
 
 train:
+  # "cnn" (petit réseau appris de zéro) ou "inception_v3" (pré-entraîné sur ImageNet, à l'essai :
+  # docs/experiments/2027-01-01-pretrained-classifier.md)
+  architecture: cnn
   views_per_epoch: 4      # passages de chaque image par epoch, chacun transformé différemment
   flip_horizontal: false  # sans effet mesuré (docs/experiments/2026-12-25-horizontal-flip.md)
   epochs: 30              # EarlyStopping arrête avant si val_loss stagne
   early_stopping_patience: 10  # val_loss varie beaucoup d'une epoch à l'autre : 5 arrêtait trop tôt
   batch_size: 32
-  learning_rate: 0.001
+  learning_rate: 0.001    # cnn uniquement ; inception_v3 a les siens ci-dessous
   val_split: 0.15          # part des images D'ORIGINE du train réservée à la validation (leurs variantes sont écartées)
+  pretrained:              # inception_v3 uniquement
+    weights: imagenet      # null = poids aléatoires, sans téléchargement (tests uniquement)
+    head_epochs: 2         # phase 1 : réseau ImageNet gelé, seule la dernière couche apprend
+    head_lr: 0.001
+    fine_tune_lr: 0.0001   # phase 2 : tout le réseau, pas plus de train.epochs epochs
 
 segmentation:
   # U-Net (encoder MobileNetV2 pré-entraîné) pour la segmentation pulmonaire — génère le
